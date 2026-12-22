@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bergamap">
+  <meta name="theme-color" content="#17455c">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <title>Bergamap</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="panel">
+    <div class="search">
+      <input id="search" type="search" placeholder="Gipfel, Hütte oder Adresse" autocomplete="off"
+        role="combobox" aria-label="Gipfel, Hütte oder Adresse suchen" aria-expanded="false" aria-controls="results">
+      <ul id="results" role="listbox" aria-label="Treffer" hidden></ul>
+    </div>
+    <div class="tools">
+    <div class="segmented" role="group" aria-label="Kartenansicht">
+      <button type="button" data-base="luftbild" aria-pressed="true">Luftbild</button>
+      <button type="button" data-base="topo" aria-pressed="false">Topo</button>
+    </div>
+    <button type="button" id="toggle-tour" aria-pressed="false">Tour planen</button>
+    <button type="button" id="toggle-paths" aria-pressed="true">Wege &amp; Lifte</button>
+    <button type="button" id="toggle-slope" aria-pressed="false">Hangneigung</button>
+    <button type="button" id="toggle-weather" aria-pressed="false">Wetter</button>
+    <button type="button" id="toggle-contours" aria-pressed="true">Höhenlinien</button>
+    <button type="button" id="toggle-3d" aria-pressed="true">3D</button>
+    </div>
+  </div>
+
+  <div class="info">
+    <section id="tour" hidden>
+      <input id="tour-name" type="text" placeholder="Name der Tour" aria-label="Name der Tour" autocomplete="off">
+      <label class="switch"><input id="tour-follow" type="checkbox" checked> Wegen folgen</label>
+      <dl id="tour-stats"></dl>
+      <svg id="tour-profile" viewBox="0 0 300 90" preserveAspectRatio="none" role="img" aria-label="Höhenprofil"></svg>
+      <p id="tour-hint" aria-live="polite"></p>
+      <div class="actions">
+        <button type="button" id="tour-undo">Zurück</button>
+        <button type="button" id="tour-clear">Löschen</button>
+        <button type="button" id="tour-open">GPX laden</button>
+        <button type="button" id="tour-save">GPX speichern</button>
+      </div>
+      <input id="tour-file" type="file" accept=".gpx,application/gpx+xml" hidden>
+    </section>
+    <section id="weather" hidden>
+      <h2 id="weather-label"></h2>
+      <input id="weather-time" type="range" min="0" max="71" value="0" aria-label="Zeitpunkt der Vorhersage">
+      <p id="weather-status"></p>
+      <p><a href="https://open-meteo.com/" target="_blank" rel="noopener">Wetterdaten: Open-Meteo</a></p>
+    </section>
+    <section id="legend" hidden>
+      <h2>Hangneigung</h2>
+      <ul id="legend-classes"></ul>
+      <p>Zeigt nur die Steilheit, keine Lawinenbeurteilung.</p>
+    </section>
+  </div>
+
+  <output id="readout" hidden></output>
+
+  <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/maplibre-contour@0.2.0/dist/index.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
