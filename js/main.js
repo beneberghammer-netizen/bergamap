@@ -1,0 +1,232 @@
+import { DEM_URL, GLYPHS_URL, createSources } from './sources.js';
+import {
+  layers, PHOTO_LAYERS, PHOTO_PATH_LAYERS, FLAT_LIFT_LAYERS, TOPO_3D_LAYERS, TOPO_PATH_LAYERS, LABEL_LAYERS,
+  peakLineImage, hutImage,
+} from './layers.js';
+import { places } from './places.js';
+import { registerSlope, slopeClasses } from './slope.js';
+import { registerPhotoProtocol } from './photo.js';
+import { setupTerrainContours } from './terrain-contours.js';
+import { setupTrackpad } from './gestures.js';
+import { setupLifts } from './lifts.js';
+import { setupTour } from './tour.js';
+import { setupWeather } from './weather.js';
+import { setupSearch } from './search.js';
+
+registerSlope(maplibregl);
+registerPhotoProtocol(maplibregl);
+
+// Ab Zoomstufe: [Abstand der feinen Linien, Abstand der kräftigen Linien] in Metern
+const CONTOUR_INTERVALS = { 11: [200, 1000], 12: [100, 500], 13: [50, 250], 14: [20, 100] };
+
+const contours = new mlcontour.DemSource({ url: DEM_URL, encoding: 'terrarium', maxzoom: 14, minzoom: 10, sparse: true, worker: true });
+contours.setupMaplibre(maplibregl);
+const contourUrl = contours.contourProtocolUrl({ thresholds: CONTOUR_INTERVALS });
+// Für die Zahlen genügen die kräftigen Linien, das spart viel Rechenzeit.
+const contourLabelUrl = contours.contourProtocolUrl({
+  thresholds: Object.fromEntries(Object.entries(CONTOUR_INTERVALS).map(([zoom, [, major]]) => [zoom, [major]])),
+});
+
+const TERRAIN = { source: 'gelaende', exaggeration: 1 };
+const { center, zoom, pitch, bearing } = places[0];
+
+const map = new maplibregl.Map({
+  container: 'map',
+  center, zoom, pitch, bearing,
+  minZoom: 1,
+  maxZoom: 19,
+  maxPitch: 80,
+  attributionControl: { compact: true },
+  hash: true, // Kartenausschnitt steht in der Adresse und übersteht ein Neuladen
+  style: {
+    version: 8,
+    projection: { type: 'globe' }, // weit draußen Kugel, beim Hineinzoomen automatisch flach
+    glyphs: GLYPHS_URL,
+    sources: createSources(contourUrl, contourLabelUrl),
+    layers,
+    terrain: TERRAIN,
+    sky: {
+      'sky-color': '#7fb2d9',
+      'horizon-color': '#e6eff5',
+      'fog-color': '#e6eff5',
+      'sky-horizon-blend': 0.6,
+      'horizon-fog-blend': 0.5,
+      'fog-ground-blend': 0.85,
+      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 5, 1, 7, 0],
+    },
+  },
+});
+
+const terrainContours = setupTerrainContours(map);
+
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
+map.addControl(new maplibregl.GeolocateControl({
+  positionOptions: { enableHighAccuracy: true },
+  trackUserLocation: true,
+}));
+map.addControl(new maplibregl.ScaleControl());
+
+// ---- Ansicht: ein Zustand, daraus folgt alles Sichtbare ----
+
+const state = { base: 'luftbild', slope: false, weather: false, tour: false, paths: true, contours: true, threeD: true };
+const baseButtons = document.querySelectorAll('[data-base]');
+const legend = document.getElementById('legend');
+const slopeButton = document.getElementById('toggle-slope');
+const weatherButton = document.getElementById('toggle-weather');
+const tourButton = document.getElementById('toggle-tour');
+const weatherPanel = document.getElementById('weather');
+const pathButton = document.getElementById('toggle-paths');
+const contourButton = document.getElementById('toggle-contours');
+const button3d = document.getElementById('toggle-3d');
+
+const weather = setupWeather(map, {
+  slider: document.getElementById('weather-time'),
+  timeLabel: document.getElementById('weather-label'),
+  status: document.getElementById('weather-status'),
+});
+
+let lifts;
+let tour;
+let ready = false; // vorher merkt sich state die Klicks, gezeichnet wird beim Laden
+
+function render() {
+  if (!ready) return;
+  const photo = state.base === 'luftbild';
+  // Topo gibt es zweimal: fertige Karte für 2D (mit eigenen Linien und Namen), eigene Karte für 3D.
+  const topo3d = !photo && state.threeD;
+  const topo2d = !photo && !state.threeD;
+  const visible = {
+    ...Object.fromEntries(PHOTO_LAYERS.map((id) => [id, photo])),
+    ...Object.fromEntries(TOPO_3D_LAYERS.map((id) => [id, topo3d])),
+    ...Object.fromEntries(PHOTO_PATH_LAYERS.map((id) => [id, photo && state.paths])),
+    ...Object.fromEntries(TOPO_PATH_LAYERS.map((id) => [id, topo3d && state.paths])),
+    ...Object.fromEntries(FLAT_LIFT_LAYERS.map((id) => [id, photo && !state.threeD && state.paths])),
+    'weg-namen': !topo2d && state.paths,
+    huetten: topo3d || (photo && state.paths),
+    topo: topo2d,
+    hangneigung: state.slope,
+    hoehenlinien: !topo2d && state.contours && !(state.threeD && terrainContours?.active),
+    'hoehenlinien-zahlen': !topo2d && state.contours,
+    gipfel: !topo2d || state.weather,
+    orte: topo3d || state.weather,
+  };
+  for (const [id, on] of Object.entries(visible)) {
+    map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  }
+
+  for (const id of LABEL_LAYERS) {
+    map.setPaintProperty(id, 'text-color', photo ? '#fff' : '#17242d');
+    map.setPaintProperty(id, 'text-halo-color', photo ? 'rgba(15,28,38,.85)' : 'rgba(255,255,255,.9)');
+  }
+  map.setPaintProperty('hoehenlinien', 'line-color', photo ? '#fff' : '#8a5a2b');
+  lifts.setVisible(state.threeD && state.paths);
+  tour.setEnabled(state.tour);
+
+  for (const button of baseButtons) {
+    button.setAttribute('aria-pressed', button.dataset.base === state.base);
+  }
+  slopeButton.setAttribute('aria-pressed', state.slope);
+  tourButton.setAttribute('aria-pressed', state.tour);
+  document.getElementById('tour').hidden = !state.tour;
+  weatherButton.setAttribute('aria-pressed', state.weather);
+  pathButton.setAttribute('aria-pressed', state.paths);
+  pathButton.disabled = topo2d; // dort sind die Wege fest im Kartenbild
+  contourButton.setAttribute('aria-pressed', state.contours);
+  contourButton.disabled = topo2d;
+  button3d.setAttribute('aria-pressed', state.threeD);
+
+  legend.hidden = !state.slope;
+  weatherPanel.hidden = !state.weather;
+  weather.setEnabled(state.weather, !photo);
+  updateTerrainContours();
+}
+
+function updateTerrainContours() {
+  const level = Math.min(Math.floor(map.getZoom()), 14);
+  const on = state.contours && state.threeD;
+  const color = state.base === 'luftbild' ? [1, 1, 1] : [0.54, 0.35, 0.17];
+  terrainContours?.set(on ? CONTOUR_INTERVALS[level] : null, color);
+}
+map.on('zoom', updateTerrainContours);
+
+document.getElementById('legend-classes').append(
+  ...slopeClasses.map(({ color, label }) => {
+    const item = document.createElement('li');
+    item.style.setProperty('--color', color);
+    item.textContent = label;
+    return item;
+  }),
+);
+
+map.once('style.load', () => {
+  ready = true;
+  map.addImage('gipfel-linie', peakLineImage(), { pixelRatio: 2 });
+  map.addImage('huette', hutImage(), { pixelRatio: 2 });
+  lifts = setupLifts(map, 'hoehenlinien-zahlen');
+  const tourElement = (id) => document.getElementById(`tour-${id}`);
+  tour = setupTour(map, {
+    name: tourElement('name'), stats: tourElement('stats'), profile: tourElement('profile'),
+    hint: tourElement('hint'), undo: tourElement('undo'), clear: tourElement('clear'),
+    save: tourElement('save'), open: tourElement('open'), file: tourElement('file'),
+  }, 'hoehenlinien-zahlen');
+  render();
+});
+// Am Handy verdecken die Quellenangaben sonst die halbe Karte; der i-Knopf öffnet sie.
+if (matchMedia('(max-width: 640px)').matches) {
+  const collapse = () => {
+    document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  };
+  map.once('style.load', collapse);
+  map.once('idle', collapse);
+}
+map.once('idle', render); // jetzt steht fest, ob die 3D-Höhenlinien funktionieren
+
+for (const button of baseButtons) {
+  button.addEventListener('click', () => { state.base = button.dataset.base; render(); });
+}
+slopeButton.addEventListener('click', () => { state.slope = !state.slope; render(); });
+tourButton.addEventListener('click', () => { state.tour = !state.tour; render(); });
+weatherButton.addEventListener('click', () => { state.weather = !state.weather; render(); });
+pathButton.addEventListener('click', () => { state.paths = !state.paths; render(); });
+contourButton.addEventListener('click', () => { state.contours = !state.contours; render(); });
+button3d.addEventListener('click', () => {
+  if (!ready) return;
+  state.threeD = !state.threeD;
+  map.setTerrain(state.threeD ? TERRAIN : null);
+  map.easeTo(state.threeD ? { pitch: 65 } : { pitch: 0, bearing: 0 });
+  render();
+});
+
+// Weniger Nachrutschen: Bei flachem Blick legt die Karte sonst nach dem Loslassen Kilometer zurück.
+map.dragPan.enable({ linearity: 0.3, maxSpeed: 500, deceleration: 3500 });
+setupTrackpad(map, () => state.threeD);
+
+// ---- Suche ----
+
+let marker;
+setupSearch({
+  input: document.getElementById('search'),
+  list: document.getElementById('results'),
+  onSelect(place) {
+    marker?.remove();
+    marker = new maplibregl.Marker({ color: '#f2a03d' }).setLngLat(place.center).addTo(map);
+    map.flyTo({
+      center: place.center,
+      zoom: place.zoom,
+      pitch: state.threeD ? place.pitch ?? 60 : 0,
+      bearing: state.threeD ? place.bearing ?? map.getBearing() : 0,
+    });
+  },
+});
+
+// ---- Höhe unter dem Mauszeiger ----
+
+const readout = document.getElementById('readout');
+map.on('mousemove', ({ lngLat }) => {
+  const elevation = map.getTerrain() ? map.queryTerrainElevation(lngLat) : null;
+  readout.hidden = elevation == null;
+  if (elevation != null) readout.textContent = `${Math.round(elevation)} m`;
+});
+map.on('mouseout', () => { readout.hidden = true; });
+
+window.map = map; // zum Ausprobieren in der Browser-Konsole

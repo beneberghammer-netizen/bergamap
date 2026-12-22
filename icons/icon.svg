@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#17455c"/>
+  <path d="M0 512V400L120 270 190 340 300 150 430 330 512 250V512Z" fill="#f1eee3"/>
+  <path d="M300 150 430 330 512 250V512H330L270 380 330 300Z" fill="#bccbd0"/>
+  <path d="M60 430Q170 370 280 420T512 390M40 480Q180 430 300 470T512 450" fill="none" stroke="#c2410c" stroke-width="10"/>
+  <path d="M300 146V84" stroke="#f2a03d" stroke-width="12"/><circle cx="300" cy="72" r="22" fill="#f2a03d"/>
+</svg>
