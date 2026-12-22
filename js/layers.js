@@ -104,7 +104,7 @@ const photoPath = (id, classes, color, widths, dash) => ({
 });
 const photoPaths = [
   photoPath('weg-rand', ['path', 'track'], 'rgba(25,12,30,.55)', [12, 1.8, 14, 4, 18, 9]),
-  photoPath('weg-forst', ['track'], '#f3e3c3', [12, 0.9, 14, 2, 18, 5]),
+  photoPath('weg-forst', ['track'], '#4fe0d2', [12, 1.1, 14, 2.3, 18, 5]),
   photoPath('weg-steig', ['path'], '#ff8ad8', [12, 0.9, 14, 2, 18, 5], [3, 1]),
 ];
 // Lifte in der flachen Ansicht; in 3D hängt lifts.js sie als Seile in die Luft.

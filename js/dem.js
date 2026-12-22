@@ -17,10 +17,10 @@ function decode(bitmap) {
   return heights;
 }
 
-// Nicht überall gibt es die feinste Stufe. Liefert dann die nächstgröbere samt ihrer Position.
+// Nicht überall gibt es die feinste Stufe (404), offline fehlt sie auch mal (504). Liefert dann die nächstgröbere samt ihrer Position.
 export async function loadHeights(z, x, y, signal) {
   const response = await fetch(DEM_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y), { signal });
-  if (response.status === 404 && z > MIN_ZOOM) return loadHeights(z - 1, x >> 1, y >> 1, signal);
+  if ([404, 504].includes(response.status) && z > MIN_ZOOM) return loadHeights(z - 1, x >> 1, y >> 1, signal);
   if (!response.ok) throw new Error(`Höhenkachel ${response.status}`);
   const bitmap = await createImageBitmap(await response.blob(), {
     colorSpaceConversion: 'none',

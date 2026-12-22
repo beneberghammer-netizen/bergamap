@@ -10,6 +10,7 @@ Starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann http://localhost:5
 - `js/terrain-contours.js`: Höhenlinien in 3D (an die MapLibre-Version gebunden)
 - `js/photo.js`: Luftbilder der Länder überlagern
 - `js/tour.js`: Tourenplaner mit Höhenprofil und GPX
+- `js/offline.js`: Ausschnitte speichern, `sw.js` liefert sie ohne Netz aus
 - `js/routing.js`: Route entlang von Wegen (BRouter)
 - `js/dem.js`: Höhe und Steilheit an einem Ort
 - `js/lines3d.js`: Linien im Raum (Lifte, Touren)
@@ -20,4 +21,4 @@ Starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann http://localhost:5
 - `js/places.js`: Vorschläge in der leeren Suche
 - `js/main.js`: Karte und Bedienung
 
-Nächste Stufen: Lawinenlagebericht, KI-Tourenplaner, Offline-Karten.
+Nächste Stufen: Lawinenlagebericht, KI-Tourenplaner.

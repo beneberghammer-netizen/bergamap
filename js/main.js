@@ -10,11 +10,19 @@ import { setupTerrainContours } from './terrain-contours.js';
 import { setupTrackpad } from './gestures.js';
 import { setupLifts } from './lifts.js';
 import { setupTour } from './tour.js';
+import { setupOffline } from './offline.js';
 import { setupWeather } from './weather.js';
 import { setupSearch } from './search.js';
 
 registerSlope(maplibregl);
 registerPhotoProtocol(maplibregl);
+// OSM-Kacheln über die Seite statt über den Hintergrundprozess laden: Nur so kommen sie in
+// jedem Browser sicher am Offline-Speicher (sw.js) vorbei.
+maplibregl.addProtocol('seite', async ({ url }, { signal }) => {
+  const response = await fetch(url.replace('seite://', 'https://'), { signal });
+  if (!response.ok) throw new Error(`Kachel ${response.status}`);
+  return { data: await response.arrayBuffer() };
+});
 
 // Ab Zoomstufe: [Abstand der feinen Linien, Abstand der kräftigen Linien] in Metern
 const CONTOUR_INTERVALS = { 11: [200, 1000], 12: [100, 500], 13: [50, 250], 14: [20, 100] };
@@ -37,6 +45,8 @@ const map = new maplibregl.Map({
   maxZoom: 19,
   maxPitch: 80,
   attributionControl: { compact: true },
+  transformRequest: (url, type) => (type === 'Tile' && url.startsWith('https://tiles.openfreemap.org/')
+    ? { url: url.replace('https://', 'seite://') } : undefined),
   hash: true, // Kartenausschnitt steht in der Adresse und übersteht ein Neuladen
   style: {
     version: 8,
@@ -68,13 +78,12 @@ map.addControl(new maplibregl.ScaleControl());
 
 // ---- Ansicht: ein Zustand, daraus folgt alles Sichtbare ----
 
-const state = { base: 'luftbild', slope: false, weather: false, tour: false, paths: true, contours: true, threeD: true };
+// panel: welches Fenster ausgeklappt ist. Tour und Wetter laufen auch eingeklappt weiter.
+const state = { panel: null, base: 'luftbild', slope: false, weather: false, tour: false, paths: true, contours: true, threeD: true };
 const baseButtons = document.querySelectorAll('[data-base]');
 const legend = document.getElementById('legend');
 const slopeButton = document.getElementById('toggle-slope');
-const weatherButton = document.getElementById('toggle-weather');
-const tourButton = document.getElementById('toggle-tour');
-const weatherPanel = document.getElementById('weather');
+const panelButtons = document.querySelectorAll('[data-panel]');
 const pathButton = document.getElementById('toggle-paths');
 const contourButton = document.getElementById('toggle-contours');
 const button3d = document.getElementById('toggle-3d');
@@ -87,6 +96,7 @@ const weather = setupWeather(map, {
 
 let lifts;
 let tour;
+let offline;
 let ready = false; // vorher merkt sich state die Klicks, gezeichnet wird beim Laden
 
 function render() {
@@ -121,14 +131,18 @@ function render() {
   map.setPaintProperty('hoehenlinien', 'line-color', photo ? '#fff' : '#8a5a2b');
   lifts.setVisible(state.threeD && state.paths);
   tour.setEnabled(state.tour);
+  offline.setEnabled(state.panel === 'offline');
 
   for (const button of baseButtons) {
     button.setAttribute('aria-pressed', button.dataset.base === state.base);
   }
   slopeButton.setAttribute('aria-pressed', state.slope);
-  tourButton.setAttribute('aria-pressed', state.tour);
-  document.getElementById('tour').hidden = !state.tour;
-  weatherButton.setAttribute('aria-pressed', state.weather);
+  for (const button of panelButtons) {
+    const { panel } = button.dataset;
+    button.setAttribute('aria-expanded', state.panel === panel);
+    button.classList.toggle('running', Boolean(state[panel])); // Punkt am Symbol: läuft im Hintergrund
+    document.getElementById(panel).hidden = state.panel !== panel;
+  }
   pathButton.setAttribute('aria-pressed', state.paths);
   pathButton.disabled = topo2d; // dort sind die Wege fest im Kartenbild
   contourButton.setAttribute('aria-pressed', state.contours);
@@ -136,7 +150,6 @@ function render() {
   button3d.setAttribute('aria-pressed', state.threeD);
 
   legend.hidden = !state.slope;
-  weatherPanel.hidden = !state.weather;
   weather.setEnabled(state.weather, !photo);
   updateTerrainContours();
 }
@@ -168,6 +181,13 @@ map.once('style.load', () => {
     name: tourElement('name'), stats: tourElement('stats'), profile: tourElement('profile'),
     hint: tourElement('hint'), undo: tourElement('undo'), clear: tourElement('clear'),
     save: tourElement('save'), open: tourElement('open'), file: tourElement('file'),
+    follow: tourElement('follow'),
+  }, 'hoehenlinien-zahlen');
+  const offlineElement = (id) => document.getElementById(`offline-${id}`);
+  offline = setupOffline(map, {
+    size: offlineElement('size'), sizeLabel: offlineElement('size-label'), sharp: offlineElement('sharp'),
+    estimate: offlineElement('estimate'), start: offlineElement('start'), progress: offlineElement('progress'),
+    status: offlineElement('status'), list: offlineElement('list'),
   }, 'hoehenlinien-zahlen');
   render();
 });
@@ -185,8 +205,18 @@ for (const button of baseButtons) {
   button.addEventListener('click', () => { state.base = button.dataset.base; render(); });
 }
 slopeButton.addEventListener('click', () => { state.slope = !state.slope; render(); });
-tourButton.addEventListener('click', () => { state.tour = !state.tour; render(); });
-weatherButton.addEventListener('click', () => { state.weather = !state.weather; render(); });
+// Klick klappt auf. Klick auf das offene Fenster schließt es und beendet Tour oder Wetter.
+for (const button of panelButtons) {
+  button.addEventListener('click', () => {
+    const { panel } = button.dataset;
+    const open = state.panel !== panel;
+    state.panel = open ? panel : null;
+    if (panel === 'tour' || panel === 'weather') state[panel] = open;
+    render();
+  });
+}
+const fold = () => { state.panel = null; render(); };
+for (const button of document.querySelectorAll('.fold')) button.addEventListener('click', fold);
 pathButton.addEventListener('click', () => { state.paths = !state.paths; render(); });
 contourButton.addEventListener('click', () => { state.contours = !state.contours; render(); });
 button3d.addEventListener('click', () => {

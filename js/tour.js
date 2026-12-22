@@ -2,6 +2,7 @@
 import { terrainAt } from './dem.js';
 import { add3dLines, onTerrainChange, hexToRgb } from './lines3d.js';
 import { slopeClasses } from './slope.js';
+import { pathBetween, cachedLegs, restoreLegs } from './routing.js';
 
 const STORAGE_KEY = 'tour';
 const SAMPLE_M = 15;
@@ -38,6 +39,24 @@ function sampleRoute(points) {
   return samples;
 }
 
+// Aus den geklickten Punkten die ganze Linie machen. Ein Punkt ist [Länge, Breite, folgen]:
+// `folgen` gilt für den Abschnitt zu diesem Punkt hin.
+async function buildLine(points) {
+  const line = [points[0]];
+  let [missing, failed] = [0, 0];
+  for (let i = 1; i < points.length; i++) { // nacheinander, um den freien Dienst zu schonen
+    if (points[i][2]) {
+      try {
+        const path = await pathBetween(points[i - 1], points[i]);
+        if (path) line.push(...path);
+        else missing++;
+      } catch { failed++; }
+    }
+    line.push(points[i]);
+  }
+  return { line, missing, failed };
+}
+
 export function analyse(samples) {
   let [up, down, climbDistance, steepDistance] = [0, 0, 0, 0];
   let reference = samples[0].elevation;
@@ -70,7 +89,7 @@ export function toGpx(name, samples) {
   const points = samples.map(({ position, elevation }) =>
     `<trkpt lat="${position.lat.toFixed(6)}" lon="${position.lng.toFixed(6)}"><ele>${elevation.toFixed(1)}</ele></trkpt>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Tourenkarte" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Bergamap" xmlns="http://www.topografix.com/GPX/1/1">
 <trk><name>${escape(name)}</name><trkseg>
 ${points.join('\n')}
 </trkseg></trk></gpx>
@@ -88,14 +107,15 @@ export function fromGpx(text) {
 }
 
 export function setupTour(map, elements, beforeLayer) {
-  const { name, stats, profile, hint, undo, clear, save, open, file } = elements;
+  const { name, stats, profile, hint, undo, clear, save, open, file, follow } = elements;
   let enabled = false;
   let points = [];
   let samples = [];
   let markers = [];
   let run = 0;
+  let routeNote = '';
 
-  map.addSource('tour', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addSource('tour', { type: 'geojson', attribution: 'Routen: © <a href="https://brouter.de">BRouter</a>', data: { type: 'FeatureCollection', features: [] } });
   for (const [id, color, width] of [['tour-rand', '#fff', 7], ['tour-2d', ['get', 'color'], 4]]) {
     map.addLayer({
       id, type: 'line', source: 'tour',
@@ -110,7 +130,9 @@ export function setupTour(map, elements, beforeLayer) {
 
   const store = () => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ name: name.value, points }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        name: name.value, points, follow: follow.checked, legs: cachedLegs(points),
+      }));
     } catch { /* privater Modus: dann eben ohne Merken */ }
   };
 
@@ -145,7 +167,7 @@ export function setupTour(map, elements, beforeLayer) {
         .setLngLat(points[index]).addTo(map);
       marker.on('dragend', () => {
         const { lng, lat } = marker.getLngLat();
-        points[index] = [lng, lat];
+        points[index] = [lng, lat, points[index][2]];
         update();
       });
       element.addEventListener('click', (event) => event.stopPropagation()); // kein neuer Punkt
@@ -216,9 +238,9 @@ export function setupTour(map, elements, beforeLayer) {
       item.append(term, description);
       stats.append(item);
     }
-    hint.textContent = result.steepDistance >= SAMPLE_M
+    hint.textContent = routeNote + (result.steepDistance >= SAMPLE_M
       ? `${Math.round(result.steepDistance / 10) * 10} m der Route liegen in Hängen ab 30°. Hänge darüber sind nicht berücksichtigt.`
-      : 'Kein Punkt der Route liegt in Hängen ab 30°. Hänge darüber sind nicht berücksichtigt.';
+      : 'Kein Punkt der Route liegt in Hängen ab 30°. Hänge darüber sind nicht berücksichtigt.');
   };
 
   // Nach jeder Änderung: Route neu auswerten. `run` verwirft überholte Ergebnisse.
@@ -229,8 +251,14 @@ export function setupTour(map, elements, beforeLayer) {
     cursor.remove();
     let next = [];
     if (points.length > 1) {
+      if (points.some(([, , on]) => on)) hint.textContent = 'Route wird berechnet …';
+      const { line, missing, failed } = await buildLine(points);
+      if (current !== run) return;
+      routeNote = failed ? 'Der Routendienst antwortet gerade nicht, deshalb teils Luftlinie. '
+        : missing ? 'Wo kein Weg passt, ist die Linie gerade. ' : '';
+      store();
       try {
-        next = sampleRoute(points);
+        next = sampleRoute(line);
         const terrain = await Promise.all(next.map(({ position }) => terrainAt(position)));
         next.forEach((sample, i) => Object.assign(sample, terrain[i]));
       } catch {
@@ -255,7 +283,7 @@ export function setupTour(map, elements, beforeLayer) {
 
   map.on('click', ({ lngLat }) => {
     if (!enabled || points.length > MAX_MARKERS) return;
-    points.push([lngLat.lng, lngLat.lat]);
+    points.push([lngLat.lng, lngLat.lat, follow.checked]);
     update();
   });
   onTerrainChange(map, () => { if (enabled) draw3d(); });
@@ -272,6 +300,7 @@ export function setupTour(map, elements, beforeLayer) {
   });
   profile.addEventListener('pointerleave', () => { cursor.remove(); drawStats(); });
 
+  follow.addEventListener('change', store); // gilt ab dem nächsten Punkt
   undo.addEventListener('click', () => { points.pop(); update(); });
   clear.addEventListener('click', () => {
     if (points.length > 2 && !confirm('Diese Tour löschen?')) return;
@@ -311,6 +340,8 @@ export function setupTour(map, elements, beforeLayer) {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (Array.isArray(saved?.points)) {
       points = saved.points;
+      follow.checked = saved.follow ?? true;
+      restoreLegs(saved.legs ?? []);
       name.value = saved.name ?? '';
     }
   } catch { /* nichts Brauchbares gespeichert */ }
