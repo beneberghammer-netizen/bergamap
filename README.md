@@ -1,8 +1,12 @@
 # Bergamap
 
-Lokale 3D-Karte mit freien Luftbildern und Höhendaten.
+## 👉 [Karte öffnen](https://beneberghammer-netizen.github.io/bergamap/)
 
-Starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann http://localhost:5173 öffnen.
+3D-Karte der Alpen mit freien Luftbildern und Höhendaten. Am iPhone in Safari öffnen, dann „Teilen“ und „Zum Home-Bildschirm“.
+
+## Für die Entwicklung
+
+Nur am eigenen Mac starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann im Browser `localhost:5173` eingeben.
 
 - `js/sources.js`: Kartendaten und Region
 - `js/layers.js`: Aussehen der Ebenen (Höhenlinien, Gipfelnamen)
