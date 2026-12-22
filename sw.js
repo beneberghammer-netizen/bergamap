@@ -2,6 +2,8 @@
 // Gespeicherte Bereiche (Caches "bereich-…") legt js/offline.js an.
 
 const APP_CACHE = 'app';
+const REPORT_CACHE = 'lawine';
+const REPORT_HOSTS = ['static.avalanche.report', 'regions.avalanches.org'];
 const SLOW_NETWORK_MS = 4000; // bei einem Balken Empfang nicht ewig warten
 const TILE_HOSTS = [
   'tiles.maps.eox.at', 'data.geopf.fr', 'wmts.geo.admin.ch', 'geoservices.buergernetz.bz.it',
@@ -19,7 +21,8 @@ self.addEventListener('fetch', (event) => {
   if (hostname === 'unpkg.com' || pathname.startsWith('/fonts/')) event.respondWith(unchanging(event));
   else if (origin === self.location.origin || request.url === 'https://tiles.openfreemap.org/planet') {
     event.respondWith(newestFirst(event, origin + pathname));
-  } else if (TILE_HOSTS.includes(hostname)) event.respondWith(tile(request));
+  } else if (REPORT_HOSTS.includes(hostname)) event.respondWith(newestFirst(event, request.url, REPORT_CACHE));
+  else if (TILE_HOSTS.includes(hostname)) event.respondWith(tile(request));
 });
 
 // OpenFreeMap schreibt ein wechselndes Datum in die Adresse. Ohne das Datum bleibt
@@ -36,12 +39,21 @@ async function tile(request) {
   }
 }
 
-const store = (event, key, response) => {
+const store = (event, key, response, name = APP_CACHE) => {
   if (!response.ok) return;
   const copy = response.clone();
-  event.waitUntil(caches.open(APP_CACHE).then((cache) => cache.put(key, copy)));
+  event.waitUntil(caches.open(name).then((cache) => cache.put(key, copy).then(() => dropOldReports(name, cache))));
 };
-const stored = (key) => caches.open(APP_CACHE).then((cache) => cache.match(key, { ignoreVary: true }));
+// Zu Hause geladene Lawinenberichte bleiben unterwegs lesbar, bis sie veraltet sind.
+async function dropOldReports(name, cache) {
+  if (name !== REPORT_CACHE) return;
+  const oldest = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  for (const request of await cache.keys()) {
+    const [, date] = request.url.match(/eaws_bulletins\/([\d-]{10})\//) ?? [];
+    if (date && date < oldest) await cache.delete(request);
+  }
+}
+const stored = (key, name = APP_CACHE) => caches.open(name).then((cache) => cache.match(key, { ignoreVary: true }));
 
 async function unchanging(event) {
   const saved = await stored(event.request.url);
@@ -51,12 +63,12 @@ async function unchanging(event) {
   return response;
 }
 
-async function newestFirst(event, key) {
+async function newestFirst(event, key, name) {
   const network = fetch(event.request).then((response) => {
-    store(event, key, response);
+    store(event, key, response, name);
     return response;
   });
-  const saved = await stored(key);
+  const saved = await stored(key, name);
   if (!saved) return network;
   const timeout = new Promise((resolve) => { setTimeout(resolve, SLOW_NETWORK_MS, saved); });
   return Promise.race([network.catch(() => saved), timeout]);

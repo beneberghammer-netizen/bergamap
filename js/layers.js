@@ -1,28 +1,41 @@
 // Kartenebenen von unten nach oben. Welche davon sichtbar ist, entscheidet main.js.
+import { NO_WEATHER } from './weather-icons.js';
 
 // Reihenfolge zählt: Was weiter hinten steht, liegt oben.
 export const PHOTO_LAYERS = [
   'satellit', 'luftbild-fr', 'luftbild-ch', 'luftbild-bz', 'luftbild-at', 'luftbild-by',
 ];
 
+// Weiter draußen als diese Zoomstufe: Orte und Wetterraster statt Gipfelnamen
+export const OVERVIEW_ZOOM = 10.5;
+
 const NAME = ['coalesce', ['get', 'name:de'], ['get', 'name']];
 
-// Beschriftung: Name, Höhe und, falls bekannt, Temperatur. temperatures: { Name: Grad } oder null
-export const labelText = (temperatures, lightMap = false) => [
+export const temperatureColor = (degrees, lightMap) => (degrees <= 0
+  ? (lightMap ? '#0b62a8' : '#8fd3ff')
+  : (lightMap ? '#b04a00' : '#ffc078'));
+
+// Beschriftung: Name, Höhe und, falls bekannt, Wetter.
+// weather: { temperatures: { Name: Grad }, images: { Name: Symbol } } oder null
+export const labelText = (weather, lightMap = false) => labelParts(weather?.temperatures, weather?.images, lightMap);
+const labelParts = (temperatures, images, lightMap) => [
   'format',
   NAME, {},
   ['case', ['has', 'ele'], ['concat', '\n', ['to-string', ['round', ['get', 'ele']]], ' m'], ''],
   { 'font-scale': 0.8 },
   ...(temperatures
     ? [
+        ['case', ['has', NAME, ['literal', temperatures]], '\n', ''], {},
+        ['image', ['coalesce', ['get', NAME, ['literal', images]], NO_WEATHER]], { 'vertical-align': 'center' },
         ['case', ['has', NAME, ['literal', temperatures]],
-          ['concat', '\n', ['to-string', ['get', NAME, ['literal', temperatures]]], '°'], ''],
+          ['concat', ' ', ['to-string', ['get', NAME, ['literal', temperatures]]], '°'], ''],
         {
           'font-scale': 1.25,
+          'vertical-align': 'center',
           'text-color': [
             'case',
-            ['<=', ['coalesce', ['get', NAME, ['literal', temperatures]], 0], 0], lightMap ? '#0b62a8' : '#8fd3ff',
-            lightMap ? '#b04a00' : '#ffc078',
+            ['<=', ['coalesce', ['get', NAME, ['literal', temperatures]], 0], 0], temperatureColor(0, lightMap),
+            temperatureColor(1, lightMap),
           ],
         },
       ]
@@ -43,10 +56,10 @@ const topoFill = (id, sourceLayer, classes, color) => ({
   layout: hidden,
   paint: { 'fill-color': color, 'fill-antialias': false },
 });
-const topoLine = (id, sourceLayer, classes, color, widths) => ({
+const topoLine = (id, sourceLayer, classes, color, widths, source = 'osm') => ({
   id: `topo3d-${id}`,
   type: 'line',
-  source: 'osm',
+  source,
   'source-layer': sourceLayer,
   ...(classes && { filter: ['in', ['get', 'class'], ['literal', classes]] }),
   layout: { ...hidden, 'line-cap': 'round', 'line-join': 'round' },
@@ -77,47 +90,51 @@ const topo3d = [
   topoFill('wasser', 'water', null, '#8fc3e0'),
   topoLine('bach', 'waterway', null, '#6aaed6', [11, 0.6, 14, 1.2, 18, 4]),
   topoFill('haus', 'building', null, '#8d7f78'),
-  topoLine('weg-rand', 'transportation', ['path', 'track'], 'rgba(255,255,255,.75)', [12, 1.5, 14, 3, 18, 7]),
-  topoLine('forstweg', 'transportation', ['track'], '#8a6233', [12, 0.6, 14, 1.4, 18, 4]),
-  topoLine('steig', 'transportation', ['path'], '#c2410c', [12, 0.6, 14, 1.4, 18, 3.5]),
+  topoLine('weg-rand', 'transportation', ['path', 'track'], '#f7f4ea', [12, 1.5, 14, 3, 18, 7], 'wege'),
+  topoLine('forstweg', 'transportation', ['track'], '#8a6233', [12, 0.6, 14, 1.4, 18, 4], 'wege'),
+  topoLine('steig', 'transportation', ['path'], '#c2410c', [12, 0.6, 14, 1.4, 18, 3.5], 'wege'),
   topoLine('strasse-rand', 'transportation', [...MAIN_ROADS, ...SMALL_ROADS], '#8b8378', [9, 0.5, 14, 4, 18, 16]),
   topoLine('strasse-klein', 'transportation', SMALL_ROADS, '#ffffff', [12, 0.5, 14, 2.6, 18, 13]),
   topoLine('strasse', 'transportation', MAIN_ROADS, '#ffd27a', [9, 0.8, 14, 3, 18, 14]),
   topoLine('bahn', 'transportation', ['rail'], '#5b5b63', [10, 0.6, 14, 1.8, 18, 4]),
 ];
 
-// Wege auf dem Luftbild: dunkler Rand, damit sie auf Schnee, Fels und Wald lesbar bleiben.
-// Farben bewusst weder wie die Hangneigung noch wie Höhenlinien oder die eigene Tour.
-const photoPath = (id, classes, color, widths, dash) => ({
+// Straßen und Wege auf dem Luftbild: dunkler Rand, damit sie auf Schnee, Fels und Wald lesbar
+// bleiben. Türkis sind Straßen, Orange alle Wege: breit der Forstweg, schmal der Steig.
+const photoLine = (id, source, classes, color, widths) => ({
   id,
   type: 'line',
-  source: 'osm',
+  source,
   'source-layer': 'transportation',
-  minzoom: 11,
-  filter: ['in', ['get', 'class'], ['literal', classes]],
-  layout: { ...hidden, 'line-cap': dash ? 'butt' : 'round', 'line-join': 'round' },
-  paint: {
-    'line-color': color,
-    'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], ...widths],
-    ...(dash && { 'line-dasharray': dash }),
-  },
+  filter: ['all', ['in', ['get', 'class'], ['literal', classes]], ['!=', ['get', 'brunnel'], 'tunnel']],
+  layout: { ...hidden, 'line-cap': 'round', 'line-join': 'round' },
+  paint: { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], ...widths] },
 });
+const bySize = (main, small) => ['match', ['get', 'class'], 'minor', small, main];
+const ofPath = (path, track) => ['match', ['get', 'class'], 'path', path, track];
+const EDGE = '#1d2b30';
+const ROAD = '#4fe0d2';
+const PATH = '#ffa94d';
 const photoPaths = [
-  photoPath('weg-rand', ['path', 'track'], 'rgba(25,12,30,.55)', [12, 1.8, 14, 4, 18, 9]),
-  photoPath('weg-forst', ['track'], '#4fe0d2', [12, 1.1, 14, 2.3, 18, 5]),
-  photoPath('weg-steig', ['path'], '#ff8ad8', [12, 0.9, 14, 2, 18, 5], [3, 1]),
+  photoLine('weg-rand', 'wege', ['path', 'track'], EDGE, [12, ofPath(1.8, 2.5), 14, ofPath(3.2, 5), 18, ofPath(7, 12)]),
+  photoLine('weg-zufahrt-rand', 'wege', ['service'], EDGE, [12, 2.2, 14, 4.4, 18, 11]),
+  photoLine('weg-strasse-rand', 'osm', [...MAIN_ROADS, 'minor'], EDGE, [8, 1.6, 12, bySize(3.4, 2.2), 14, bySize(6.4, 4.4), 18, bySize(17, 13)]),
+  photoLine('weg-steig', 'wege', ['path'], PATH, [12, 0.9, 14, 1.6, 18, 4]),
+  photoLine('weg-forst', 'wege', ['track'], PATH, [12, 1.5, 14, 3.2, 18, 8.5]),
+  photoLine('weg-zufahrt', 'wege', ['service'], ROAD, [12, 1.2, 14, 2.6, 18, 8]),
+  photoLine('weg-strasse', 'osm', [...MAIN_ROADS, 'minor'], ROAD, [8, 0.8, 12, bySize(2.2, 1.2), 14, bySize(4.4, 2.6), 18, bySize(14, 10)]),
 ];
 // Lifte in der flachen Ansicht; in 3D hängt lifts.js sie als Seile in die Luft.
 const flatLifts = [
-  photoPath('lift-2d-rand', ['aerialway'], '#ffffff', [11, 2, 14, 4.5, 18, 7]),
-  photoPath('lift-2d', ['aerialway'], '#b5172e', [11, 1, 14, 2.2, 18, 3.5]),
+  photoLine('lift-2d-rand', 'osm', ['aerialway'], '#ffffff', [11, 2, 14, 4.5, 18, 7]),
+  photoLine('lift-2d', 'osm', ['aerialway'], '#b5172e', [11, 1, 14, 2.2, 18, 3.5]),
 ];
 export const FLAT_LIFT_LAYERS = flatLifts.map(({ id }) => id);
 export const PHOTO_PATH_LAYERS = photoPaths.map(({ id }) => id);
 export const TOPO_PATH_LAYERS = ['topo3d-weg-rand', 'topo3d-forstweg', 'topo3d-steig'];
 
 export const TOPO_3D_LAYERS = [...topo3d.map(({ id }) => id), 'huetten'];
-export const LABEL_LAYERS = ['gipfel', 'orte', 'huetten', 'weg-namen', 'hoehenlinien-zahlen'];
+export const LABEL_LAYERS = ['gipfel', 'orte', 'orte-weit', 'wetter-weit', 'huetten', 'parkplaetze', 'weg-namen', 'hoehenlinien-zahlen'];
 
 export const layers = [
   { id: 'hintergrund', type: 'background', paint: { 'background-color': '#dfe6ea' } },
@@ -176,11 +193,35 @@ export const layers = [
     paint: { 'text-halo-width': 1.4 },
   },
   {
+    id: 'parkplaetze',
+    type: 'symbol',
+    source: 'wege',
+    'source-layer': 'poi',
+    minzoom: 12,
+    filter: ['==', ['get', 'subclass'], 'parking'],
+    layout: {
+      ...hidden,
+      'icon-image': 'parkplatz',
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 15, 1],
+      'icon-padding': 4,
+      'text-field': ['step', ['zoom'], '', 14, NAME],
+      'text-font': ['Noto Sans Regular'],
+      'text-size': 11,
+      'text-anchor': 'top',
+      'text-offset': [0, 0.9],
+      'text-max-width': 8,
+      'text-optional': true,
+      // Bei Platzmangel zuerst die mit Namen, das sind meist die öffentlichen
+      'symbol-sort-key': ['+', ['case', ['has', 'name'], 0, 1000], ['coalesce', ['get', 'rank'], 99]],
+    },
+    paint: { 'text-halo-width': 1.4 },
+  },
+  {
     id: 'huetten',
     type: 'symbol',
-    source: 'osm',
+    source: 'wege',
     'source-layer': 'poi',
-    minzoom: 13,
+    minzoom: 12,
     filter: ['in', ['get', 'subclass'], ['literal', ['alpine_hut', 'wilderness_hut']]],
     layout: {
       ...hidden,
@@ -197,9 +238,50 @@ export const layers = [
     paint: { 'text-halo-width': 1.6 },
   },
   {
+    id: 'orte-weit',
+    type: 'symbol',
+    source: 'osm',
+    'source-layer': 'place',
+    maxzoom: OVERVIEW_ZOOM,
+    // rank: je kleiner, desto wichtiger. Weit draußen nur große Städte, sonst verliert man den Überblick.
+    filter: ['all', ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+      ['<=', ['coalesce', ['get', 'rank'], 99], ['step', ['zoom'], 7, 7, 10, 8, 12, 9, 99]]],
+    layout: {
+      ...hidden,
+      'text-field': NAME,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['step', ['coalesce', ['get', 'rank'], 99], 17, 5, 15, 9, 12.5],
+      'text-padding': 6,
+      'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'], // weicht dem Wettersymbol aus
+      'text-radial-offset': 1.6,
+      'symbol-sort-key': ['coalesce', ['get', 'rank'], 99],
+    },
+    paint: { 'text-halo-width': 1.6 },
+  },
+  {
+    // Steht über den Orten: Wird es eng, bleibt das Wetter und der Ortsname rückt.
+    id: 'wetter-weit',
+    type: 'symbol',
+    source: 'wetter-weit',
+    maxzoom: OVERVIEW_ZOOM,
+    layout: {
+      ...hidden,
+      'text-field': [
+        'format',
+        ['image', ['get', 'image']], { 'vertical-align': 'center' },
+        ['concat', ' ', ['get', 'label']], { 'vertical-align': 'center', 'text-color': ['get', 'color'] },
+      ],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 17,
+      'text-padding': 8,
+    },
+    paint: { 'text-halo-width': 1.6 },
+  },
+  {
     // Talorte: auf der 3D-Topo-Karte immer, auf dem Luftbild nur mit Wetter
     id: 'orte',
     type: 'symbol',
+    minzoom: OVERVIEW_ZOOM,
     source: 'osm',
     'source-layer': 'place',
     filter: ['in', ['get', 'class'], ['literal', ['city', 'town', 'village']]],
@@ -218,6 +300,7 @@ export const layers = [
     // unten die Linie (Bild "gipfel-linie"), darüber der Name.
     id: 'gipfel',
     type: 'symbol',
+    minzoom: OVERVIEW_ZOOM,
     source: 'osm',
     'source-layer': 'mountain_peak',
     filter: ['all', ['has', 'name'], ['in', ['get', 'class'], ['literal', ['peak', 'volcano']]]],
@@ -255,6 +338,22 @@ export function peakLineImage() {
     ctx.fill();
   }
   return ctx.getImageData(0, 0, width, height);
+}
+
+export function parkingImage() {
+  const ctx = new OffscreenCanvas(40, 40).getContext('2d');
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#fff';
+  ctx.fillStyle = '#1f62c9';
+  ctx.beginPath();
+  ctx.roundRect(3, 3, 34, 34, 8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('P', 20.5, 29.5);
+  return ctx.getImageData(0, 0, 40, 40);
 }
 
 export function hutImage() {

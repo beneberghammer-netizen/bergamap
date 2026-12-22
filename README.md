@@ -10,19 +10,23 @@ Nur am eigenen Mac starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann
 
 - `js/sources.js`: Kartendaten und Region
 - `js/layers.js`: Aussehen der Ebenen (Höhenlinien, Gipfelnamen)
+- `js/path-tiles.js`: Wege, Hütten und Parkplätze auch beim Rauszoomen vollständig
 - `js/slope.js`: Hangneigung mit Farbstufen
 - `js/terrain-contours.js`: Höhenlinien in 3D (an die MapLibre-Version gebunden)
 - `js/photo.js`: Luftbilder der Länder überlagern
 - `js/tour.js`: Tourenplaner mit Höhenprofil und GPX
+- `js/avalanche.js`: Lawinenlagebericht der Warndienste
 - `js/offline.js`: Ausschnitte speichern, `sw.js` liefert sie ohne Netz aus
-- `js/routing.js`: Route entlang von Wegen (BRouter)
+- `js/routing.js`: Route entlang von Wegen mit Varianten (BRouter und eigene)
+- `js/path-graph.js`: Wegnetz aus den Kacheln, Routensuche auf dem Gerät
 - `js/dem.js`: Höhe und Steilheit an einem Ort
 - `js/lines3d.js`: Linien im Raum (Lifte, Touren)
 - `js/lifts.js`: Lifte als Seile in 3D (`data/lifts.json`, erneuern mit `python3 tools/fetch-lifts.py`)
 - `js/weather.js`: Temperaturen (Open-Meteo, nur nicht-kommerziell kostenlos)
+- `js/weather-icons.js`: Wettersymbole
 - `js/gestures.js`: Trackpad-Gesten am Mac
 - `js/search.js`: Suche (Photon von Komoot)
 - `js/places.js`: Vorschläge in der leeren Suche
 - `js/main.js`: Karte und Bedienung
 
-Nächste Stufen: Lawinenlagebericht, KI-Tourenplaner.
+Nächste Stufe: KI-Tourenplaner.

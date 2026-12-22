@@ -2,16 +2,20 @@
 import { terrainAt } from './dem.js';
 import { add3dLines, onTerrainChange, hexToRgb } from './lines3d.js';
 import { slopeClasses } from './slope.js';
-import { pathBetween, cachedLegs, restoreLegs } from './routing.js';
+import {
+  pathBetween, variantsBetween, chooseVariant, distanceToLine, cachedLegs, restoreLegs,
+} from './routing.js';
 
 const STORAGE_KEY = 'tour';
 const SAMPLE_M = 15;
 const MAX_SAMPLES = 2500;
 const MAX_MARKERS = 60; // geladene GPX-Spuren haben oft tausende Punkte
 const FLAT_COLOR = '#1769d2';
+const VARIANT_COLOR = '#6b7a85';
 // Aufstiegszeit nach der üblichen Faustregel: größerer Wert ganz, kleinerer halb
 const CLIMB_M_PER_H = 400;
 const WALK_KM_PER_H = 4;
+const TAP_RADIUS = 18; // Bildpunkte: so nah an der Route setzt ein Tipp einen Zwischenpunkt
 const NOISE_M = 4; // kleinere Auf und Abs sind Messrauschen und zählen nicht als Höhenmeter
 
 const colorFor = (slope) => slopeClasses.findLast(({ from }) => slope >= from)?.color ?? FLAT_COLOR;
@@ -43,19 +47,31 @@ function sampleRoute(points) {
 // `folgen` gilt für den Abschnitt zu diesem Punkt hin.
 async function buildLine(points) {
   const line = [points[0]];
-  let [missing, failed] = [0, 0];
+  const legs = [];
+  let [missing, failed, ungraded] = [0, 0, 0];
   for (let i = 1; i < points.length; i++) { // nacheinander, um den freien Dienst zu schonen
+    const legStart = line.length - 1;
     if (points[i][2]) {
       try {
-        const path = await pathBetween(points[i - 1], points[i]);
-        if (path) line.push(...path);
+        const route = await pathBetween(points[i - 1], points[i]);
+        if (route) line.push(...route.line);
         else missing++;
+        if (route && !route.graded) ungraded++;
       } catch { failed++; }
     }
     line.push(points[i]);
+    legs.push(line.slice(legStart));
   }
-  return { line, missing, failed };
+  return { line, legs, missing, failed, ungraded };
 }
+
+async function withTerrain(samples) {
+  const terrain = await Promise.all(samples.map(({ position }) => terrainAt(position)));
+  samples.forEach((sample, i) => Object.assign(sample, terrain[i]));
+  return samples;
+}
+
+const kilometres = (metres) => `${(metres / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} km`;
 
 export function analyse(samples) {
   let [up, down, climbDistance, steepDistance] = [0, 0, 0, 0];
@@ -107,11 +123,16 @@ export function fromGpx(text) {
 }
 
 export function setupTour(map, elements, beforeLayer) {
-  const { name, stats, profile, hint, undo, clear, save, open, file, follow } = elements;
+  const { name, stats, profile, hint, undo, clear, save, open, file, follow, variants, summary, steep, more, details } = elements;
   let enabled = false;
+  let clickable = true;
   let points = [];
+  let legs = []; // gezeichnete Linie je Abschnitt
+  let history = []; // frühere Stände für „Zurück“
   let samples = [];
   let markers = [];
+  let others = []; // nicht gewählte Varianten: [{ index, samples }]
+  let variantMarkers = [];
   let run = 0;
   let routeNote = '';
 
@@ -123,6 +144,17 @@ export function setupTour(map, elements, beforeLayer) {
       paint: { 'line-color': color, 'line-width': width },
     }, beforeLayer);
   }
+  map.addSource('tour-varianten', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  for (const [id, color, width] of [['tour-varianten-rand', '#fff', 5], ['tour-varianten', VARIANT_COLOR, 3]]) {
+    map.addLayer({
+      id, type: 'line', source: 'tour-varianten',
+      layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': color, 'line-width': width },
+    }, 'tour-rand');
+  }
+  const setVariantSegments = add3dLines(map, {
+    id: 'tour-varianten-3d', before: beforeLayer, width: 3, casing: 5, lift: 0.014, minZoom: 9,
+  });
   const setSegments = add3dLines(map, {
     id: 'tour-3d', before: beforeLayer, width: 4, casing: 7, lift: 0.015, minZoom: 9,
   });
@@ -138,20 +170,49 @@ export function setupTour(map, elements, beforeLayer) {
 
   const draw = () => {
     const is3d = Boolean(map.getTerrain());
-    for (const id of ['tour-rand', 'tour-2d']) {
+    for (const id of ['tour-varianten-rand', 'tour-varianten', 'tour-rand', 'tour-2d']) {
       map.setLayoutProperty(id, 'visibility', enabled && !is3d ? 'visible' : 'none');
     }
     draw3d();
   };
 
   const draw3d = () => {
-    if (!enabled || !map.getTerrain()) return setSegments([]);
+    if (!enabled || !map.getTerrain()) { setSegments([]); setVariantSegments([]); return; }
     // Höhe des gerade gezeichneten Geländes, damit die Linie genau aufliegt
     const at = ({ position, elevation }) => [position, (map.queryTerrainElevation(position) || elevation) + 3];
     const placed = samples.map(at);
     setSegments(placed.slice(1).map((to, i) => ({
       from: placed[i], to, color: hexToRgb(colorFor(samples[i + 1].slope)),
     })));
+    const color = hexToRgb(VARIANT_COLOR);
+    setVariantSegments(others.flatMap((other) => {
+      const line = other.samples.map(at);
+      return line.slice(1).map((to, i) => ({ from: line[i], to, color }));
+    }));
+  };
+
+  const change = (next) => {
+    history = [...history.slice(-30), points];
+    points = next;
+    update();
+  };
+
+  // Stelle auf der Route unter dem Finger: { leg, lngLat }, oder undefined
+  const routeAt = ({ x, y }) => {
+    let best = { away: TAP_RADIUS };
+    legs.forEach((line, leg) => {
+      const pixels = line.map((position) => map.project(position.slice(0, 2)));
+      for (let i = 1; i < line.length; i++) {
+        const [a, b] = [pixels[i - 1], pixels[i]];
+        const [dx, dy] = [b.x - a.x, b.y - a.y];
+        const t = Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        const away = Math.hypot(a.x + dx * t - x, a.y + dy * t - y);
+        if (away >= best.away) continue;
+        const at = (axis) => line[i - 1][axis] + (line[i][axis] - line[i - 1][axis]) * t;
+        best = { away, leg, lngLat: [at(0), at(1)] };
+      }
+    });
+    return best.lngLat && best;
   };
 
   const drawMarkers = () => {
@@ -163,17 +224,73 @@ export function setupTour(map, elements, beforeLayer) {
       const element = document.createElement('div');
       element.className = 'tour-point';
       if (index === 0) element.classList.add('start');
+      else if (index < points.length - 1) element.classList.add('between');
       const marker = new maplibregl.Marker({ element, draggable: points.length <= MAX_MARKERS })
         .setLngLat(points[index]).addTo(map);
       marker.on('dragend', () => {
         const { lng, lat } = marker.getLngLat();
-        points[index] = [lng, lat, points[index][2]];
-        update();
+        change(points.map((point, i) => (i === index ? [lng, lat, point[2]] : point)));
       });
       element.addEventListener('click', (event) => event.stopPropagation()); // kein neuer Punkt
       return marker;
     });
   };
+
+  // Varianten gibt es für den letzten Abschnitt, der Wegen folgt.
+  const variantLeg = () => {
+    for (let i = points.length - 1; i > 0; i--) {
+      if (points[i][2]) return variantsBetween(points[i - 1], points[i]).routes.length > 1 ? [points[i - 1], points[i]] : null;
+    }
+    return null;
+  };
+
+  async function drawVariants(current) {
+    const leg = variantLeg();
+    const { routes, chosen } = leg ? variantsBetween(...leg) : { routes: [], chosen: 0 };
+    const sampled = await Promise.all(routes.map(({ line }) => withTerrain(sampleRoute(line))));
+    if (current !== run) return;
+    others = sampled.map((items, index) => ({ index, samples: items })).filter(({ index }) => index !== chosen);
+    map.getSource('tour-varianten').setData({
+      type: 'FeatureCollection',
+      features: others.map(({ samples: items }) => ({
+        type: 'Feature', properties: {},
+        geometry: { type: 'LineString', coordinates: items.map(({ position }) => position.toArray()) },
+      })),
+    });
+    const pick = (index) => { chooseVariant(...leg, index); update(); };
+
+    variants.replaceChildren(...sampled.map((items, index) => {
+      const { distance, up } = analyse(items);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-pressed', index === chosen);
+      const title = document.createElement('b');
+      title.textContent = index + 1;
+      button.setAttribute('aria-label', `Variante ${index + 1}: ${kilometres(distance)}, ${Math.round(up)} Höhenmeter`);
+      const text = document.createElement('span');
+      text.append(kilometres(distance), document.createElement('br'), `${Math.round(up)} Hm`);
+      button.append(title, text);
+      button.addEventListener('click', () => pick(index));
+      return button;
+    }));
+
+    // Nummer dort auf die Karte, wo die Variante am weitesten von der gewählten Route weg ist
+    variantMarkers.forEach((marker) => marker.remove());
+    variantMarkers = !enabled ? [] : others.map(({ index, samples: items }) => {
+      const main = routes[chosen].line;
+      const step = Math.ceil(items.length / 60);
+      const place = items.filter((_, i) => i % step === 0)
+        .map(({ position }) => ({ position, away: distanceToLine(position.toArray(), main) }))
+        .reduce((a, b) => (b.away > a.away ? b : a)).position;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tour-variant';
+      button.textContent = index + 1;
+      button.setAttribute('aria-label', `Variante ${index + 1} wählen`);
+      button.addEventListener('click', (event) => { event.stopPropagation(); pick(index); });
+      return new maplibregl.Marker({ element: button }).setLngLat(place).addTo(map);
+    });
+  }
 
   const drawProfile = () => {
     if (samples.length < 2) return profile.replaceChildren();
@@ -213,6 +330,9 @@ export function setupTour(map, elements, beforeLayer) {
     undo.disabled = clear.disabled = points.length === 0;
     save.disabled = !ready;
     stats.replaceChildren();
+    summary.textContent = '';
+    steep.textContent = '';
+    hint.hidden = false;
     if (!ready) {
       hint.textContent = points.length
         ? 'Klick auf den nächsten Punkt deiner Route.'
@@ -221,11 +341,13 @@ export function setupTour(map, elements, beforeLayer) {
     }
     const result = analyse(samples);
     const minutes = Math.round((result.hours * 60) / 5) * 5;
+    const time = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} h`;
+    summary.textContent = `${kilometres(result.distance)} · ${Math.round(result.up)} Hm · ${time}`;
     const entries = [
-      ['Strecke', `${(result.distance / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} km`],
+      ['Strecke', kilometres(result.distance)],
       ['Aufstieg', `${Math.round(result.up)} Hm`],
       ['Abstieg', `${Math.round(result.down)} Hm`],
-      ['Aufstiegszeit', `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} h`],
+      ['Aufstiegszeit', time],
       ['Höchster Punkt', `${Math.round(result.highest)} m`],
       ['Steilste Stelle', `${Math.round(result.steepest)}°`],
     ];
@@ -238,7 +360,10 @@ export function setupTour(map, elements, beforeLayer) {
       item.append(term, description);
       stats.append(item);
     }
-    hint.textContent = routeNote + (result.steepDistance >= SAMPLE_M
+    const tip = points.length === 2 ? 'Tipp auf die Route für einen Zwischenpunkt.' : '';
+    hint.textContent = routeNote + tip;
+    hint.hidden = !hint.textContent;
+    steep.textContent = (result.steepDistance >= SAMPLE_M
       ? `${Math.round(result.steepDistance / 10) * 10} m der Route liegen in Hängen ab 30°. Hänge darüber sind nicht berücksichtigt.`
       : 'Kein Punkt der Route liegt in Hängen ab 30°. Hänge darüber sind nicht berücksichtigt.');
   };
@@ -250,19 +375,23 @@ export function setupTour(map, elements, beforeLayer) {
     drawMarkers();
     cursor.remove();
     let next = [];
+    legs = [];
     if (points.length > 1) {
-      if (points.some(([, , on]) => on)) hint.textContent = 'Route wird berechnet …';
-      const { line, missing, failed } = await buildLine(points);
+      if (points.some(([, , on]) => on)) {
+        hint.hidden = false;
+        hint.textContent = 'Route wird berechnet …';
+      }
+      const { line, legs: built, missing, failed, ungraded } = await buildLine(points);
       if (current !== run) return;
+      legs = built;
       routeNote = failed ? 'Der Routendienst antwortet gerade nicht, deshalb teils Luftlinie. '
         : missing ? 'Wo kein Weg passt, ist die Linie gerade. ' : '';
+      if (ungraded) routeNote += 'Schwierigkeit unbekannt: Diese Variante kann ausgesetzte Steige enthalten. ';
       store();
       try {
-        next = sampleRoute(line);
-        const terrain = await Promise.all(next.map(({ position }) => terrainAt(position)));
-        next.forEach((sample, i) => Object.assign(sample, terrain[i]));
+        next = await withTerrain(sampleRoute(line));
       } catch {
-        if (current === run) hint.textContent = 'Die Höhendaten sind gerade nicht erreichbar.';
+        if (current === run) { hint.hidden = false; hint.textContent = 'Die Höhendaten sind gerade nicht erreichbar.'; }
         return;
       }
     }
@@ -279,12 +408,17 @@ export function setupTour(map, elements, beforeLayer) {
     drawStats();
     drawProfile();
     draw();
+    try { await drawVariants(current); } catch { /* ohne Höhendaten keine Varianten */ }
+    if (current === run) draw();
   }
 
-  map.on('click', ({ lngLat }) => {
-    if (!enabled || points.length > MAX_MARKERS) return;
-    points.push([lngLat.lng, lngLat.lat, follow.checked]);
-    update();
+  map.on('click', ({ lngLat, point }) => {
+    if (!enabled || !clickable || points.length > MAX_MARKERS) return;
+    const hit = routeAt(point);
+    if (hit) { // Zwischenpunkt: folgt Wegen wie der Abschnitt, in dem er liegt
+      const [before, after] = [points.slice(0, hit.leg + 1), points.slice(hit.leg + 1)];
+      change([...before, [...hit.lngLat, after[0][2]], ...after]);
+    } else change([...points, [lngLat.lng, lngLat.lat, follow.checked]]);
   });
   onTerrainChange(map, () => { if (enabled) draw3d(); });
 
@@ -295,16 +429,29 @@ export function setupTour(map, elements, beforeLayer) {
     const sample = samples.find(({ distance }) => distance >= target) ?? samples.at(-1);
     cursor.setLngLat(sample.position).addTo(map);
     profile.setAttribute('aria-label', `Höhenprofil, ${Math.round(sample.elevation)} m`);
-    hint.textContent = `Bei ${(sample.distance / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} km: ` +
+    steep.textContent = `Bei ${kilometres(sample.distance)}: ` +
       `${Math.round(sample.elevation)} m, Hang ${Math.round(sample.slope)}°`;
   });
   profile.addEventListener('pointerleave', () => { cursor.remove(); drawStats(); });
 
+  // Am Handy zuerst nur das Wichtigste, damit die Karte sichtbar bleibt
+  const showDetails = (on) => {
+    details.hidden = !on;
+    more.setAttribute('aria-expanded', on);
+    more.textContent = on ? 'Weniger' : 'Mehr';
+  };
+  showDetails(!matchMedia('(max-width: 640px)').matches);
+  more.addEventListener('click', () => showDetails(details.hidden));
+
   follow.addEventListener('change', store); // gilt ab dem nächsten Punkt
-  undo.addEventListener('click', () => { points.pop(); update(); });
+  undo.addEventListener('click', () => {
+    points = history.pop() ?? points.slice(0, -1);
+    update();
+  });
   clear.addEventListener('click', () => {
     if (points.length > 2 && !confirm('Diese Tour löschen?')) return;
     points = [];
+    history = [];
     name.value = '';
     update();
   });
@@ -326,12 +473,14 @@ export function setupTour(map, elements, beforeLayer) {
     try {
       const tour = fromGpx(await selected.text());
       points = tour.points;
+      history = [];
       name.value = tour.name;
       const bounds = new maplibregl.LngLatBounds();
       points.forEach((point) => bounds.extend(point));
       map.fitBounds(bounds, { padding: 100, pitch: map.getPitch(), bearing: map.getBearing() });
       update();
     } catch {
+      hint.hidden = false;
       hint.textContent = 'In dieser Datei habe ich keine Route gefunden.';
     }
   });
@@ -347,15 +496,19 @@ export function setupTour(map, elements, beforeLayer) {
   } catch { /* nichts Brauchbares gespeichert */ }
 
   return {
-    setEnabled(on) {
+    setEnabled(on, takesClicks) {
+      clickable = takesClicks;
+      map.getCanvas().style.cursor = on && takesClicks ? 'crosshair' : '';
       if (on !== enabled) {
         enabled = on;
-        map.getCanvas().style.cursor = on ? 'crosshair' : '';
         if (on) map.doubleClickZoom.disable();
         else map.doubleClickZoom.enable();
         cursor.remove();
         if (on) update();
-        else drawMarkers();
+        else {
+          drawMarkers();
+          variantMarkers.forEach((marker) => marker.remove());
+        }
       }
       draw(); // auch nach dem Umschalten zwischen 2D und 3D
     },

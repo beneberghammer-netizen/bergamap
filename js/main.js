@@ -1,7 +1,7 @@
 import { DEM_URL, GLYPHS_URL, createSources } from './sources.js';
 import {
   layers, PHOTO_LAYERS, PHOTO_PATH_LAYERS, FLAT_LIFT_LAYERS, TOPO_3D_LAYERS, TOPO_PATH_LAYERS, LABEL_LAYERS,
-  peakLineImage, hutImage,
+  peakLineImage, hutImage, parkingImage,
 } from './layers.js';
 import { places } from './places.js';
 import { registerSlope, slopeClasses } from './slope.js';
@@ -10,12 +10,15 @@ import { setupTerrainContours } from './terrain-contours.js';
 import { setupTrackpad } from './gestures.js';
 import { setupLifts } from './lifts.js';
 import { setupTour } from './tour.js';
+import { setupAvalanche } from './avalanche.js';
 import { setupOffline } from './offline.js';
+import { pathTile } from './path-tiles.js';
 import { setupWeather } from './weather.js';
 import { setupSearch } from './search.js';
 
 registerSlope(maplibregl);
 registerPhotoProtocol(maplibregl);
+maplibregl.addProtocol('wege', pathTile);
 // OSM-Kacheln über die Seite statt über den Hintergrundprozess laden: Nur so kommen sie in
 // jedem Browser sicher am Offline-Speicher (sw.js) vorbei.
 maplibregl.addProtocol('seite', async ({ url }, { signal }) => {
@@ -78,13 +81,14 @@ map.addControl(new maplibregl.ScaleControl());
 
 // ---- Ansicht: ein Zustand, daraus folgt alles Sichtbare ----
 
-// panel: welches Fenster ausgeklappt ist. Tour und Wetter laufen auch eingeklappt weiter.
-const state = { panel: null, base: 'luftbild', slope: false, weather: false, tour: false, paths: true, contours: true, threeD: true };
+// panel: welches Fenster ausgeklappt ist. Tour, Wetter und Lawine laufen auch eingeklappt weiter.
+const state = { panel: null, base: 'luftbild', slope: false, weather: false, avalanche: false, tour: false, paths: true, parking: true, contours: true, threeD: true };
 const baseButtons = document.querySelectorAll('[data-base]');
 const legend = document.getElementById('legend');
 const slopeButton = document.getElementById('toggle-slope');
 const panelButtons = document.querySelectorAll('[data-panel]');
 const pathButton = document.getElementById('toggle-paths');
+const parkingButton = document.getElementById('toggle-parking');
 const contourButton = document.getElementById('toggle-contours');
 const button3d = document.getElementById('toggle-3d');
 
@@ -97,6 +101,7 @@ const weather = setupWeather(map, {
 let lifts;
 let tour;
 let offline;
+let avalanche;
 let ready = false; // vorher merkt sich state die Klicks, gezeichnet wird beim Laden
 
 function render() {
@@ -112,6 +117,7 @@ function render() {
     ...Object.fromEntries(TOPO_PATH_LAYERS.map((id) => [id, topo3d && state.paths])),
     ...Object.fromEntries(FLAT_LIFT_LAYERS.map((id) => [id, photo && !state.threeD && state.paths])),
     'weg-namen': !topo2d && state.paths,
+    parkplaetze: !topo2d && state.parking,
     huetten: topo3d || (photo && state.paths),
     topo: topo2d,
     hangneigung: state.slope,
@@ -119,10 +125,17 @@ function render() {
     'hoehenlinien-zahlen': !topo2d && state.contours,
     gipfel: !topo2d || state.weather,
     orte: topo3d || state.weather,
+    'orte-weit': !topo2d, // die fertige Topo-Karte hat eigene Ortsnamen
+    'wetter-weit': state.weather,
   };
   for (const [id, on] of Object.entries(visible)) {
     map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   }
+
+  // Legende passend zur Karte. Die fertige 2D-Topo-Karte hat eigene Zeichen.
+  const key = document.querySelector('#toggle-paths .key');
+  key.hidden = topo2d;
+  key.classList.toggle('topo', topo3d);
 
   for (const id of LABEL_LAYERS) {
     map.setPaintProperty(id, 'text-color', photo ? '#fff' : '#17242d');
@@ -130,7 +143,9 @@ function render() {
   }
   map.setPaintProperty('hoehenlinien', 'line-color', photo ? '#fff' : '#8a5a2b');
   lifts.setVisible(state.threeD && state.paths);
-  tour.setEnabled(state.tour);
+  tour.setEnabled(state.tour, state.panel !== 'avalanche'); // dort wählt ein Klick die Region
+  // Mit Hangneigung nur zart färben, sonst mischen sich zwei Farbskalen.
+  avalanche.setEnabled(state.avalanche, state.panel === 'avalanche', state.slope);
   offline.setEnabled(state.panel === 'offline');
 
   for (const button of baseButtons) {
@@ -145,6 +160,7 @@ function render() {
   }
   pathButton.setAttribute('aria-pressed', state.paths);
   pathButton.disabled = topo2d; // dort sind die Wege fest im Kartenbild
+  parkingButton.setAttribute('aria-pressed', state.parking);
   contourButton.setAttribute('aria-pressed', state.contours);
   contourButton.disabled = topo2d;
   button3d.setAttribute('aria-pressed', state.threeD);
@@ -174,6 +190,7 @@ document.getElementById('legend-classes').append(
 map.once('style.load', () => {
   ready = true;
   map.addImage('gipfel-linie', peakLineImage(), { pixelRatio: 2 });
+  map.addImage('parkplatz', parkingImage(), { pixelRatio: 2 });
   map.addImage('huette', hutImage(), { pixelRatio: 2 });
   lifts = setupLifts(map, 'hoehenlinien-zahlen');
   const tourElement = (id) => document.getElementById(`tour-${id}`);
@@ -181,8 +198,12 @@ map.once('style.load', () => {
     name: tourElement('name'), stats: tourElement('stats'), profile: tourElement('profile'),
     hint: tourElement('hint'), undo: tourElement('undo'), clear: tourElement('clear'),
     save: tourElement('save'), open: tourElement('open'), file: tourElement('file'),
-    follow: tourElement('follow'),
+    follow: tourElement('follow'), variants: tourElement('variants'),
+    summary: tourElement('summary'), steep: tourElement('steep'), more: tourElement('more'), details: tourElement('details'),
   }, 'hoehenlinien-zahlen');
+  avalanche = setupAvalanche(map, {
+    status: document.getElementById('avalanche-status'), content: document.getElementById('avalanche-report'),
+  }, 'weg-rand');
   const offlineElement = (id) => document.getElementById(`offline-${id}`);
   offline = setupOffline(map, {
     size: offlineElement('size'), sizeLabel: offlineElement('size-label'), sharp: offlineElement('sharp'),
@@ -205,19 +226,20 @@ for (const button of baseButtons) {
   button.addEventListener('click', () => { state.base = button.dataset.base; render(); });
 }
 slopeButton.addEventListener('click', () => { state.slope = !state.slope; render(); });
-// Klick klappt auf. Klick auf das offene Fenster schließt es und beendet Tour oder Wetter.
+// Klick klappt auf. Klick auf das offene Fenster schließt es und beendet Tour, Wetter oder Lawine.
 for (const button of panelButtons) {
   button.addEventListener('click', () => {
     const { panel } = button.dataset;
     const open = state.panel !== panel;
     state.panel = open ? panel : null;
-    if (panel === 'tour' || panel === 'weather') state[panel] = open;
+    if (panel in state) state[panel] = open;
     render();
   });
 }
 const fold = () => { state.panel = null; render(); };
 for (const button of document.querySelectorAll('.fold')) button.addEventListener('click', fold);
 pathButton.addEventListener('click', () => { state.paths = !state.paths; render(); });
+parkingButton.addEventListener('click', () => { state.parking = !state.parking; render(); });
 contourButton.addEventListener('click', () => { state.contours = !state.contours; render(); });
 button3d.addEventListener('click', () => {
   if (!ready) return;

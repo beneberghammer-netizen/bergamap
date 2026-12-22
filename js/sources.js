@@ -98,4 +98,8 @@ export const createSources = (contourUrl, contourLabelUrl) => ({
   'hoehenlinien-zahlen': { type: 'vector', tiles: [contourLabelUrl], minzoom: 11, maxzoom: 14 },
   // Gipfel aus OpenStreetMap; die Quellenangabe kommt mit den Daten.
   osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
+  // Wetterraster für weit draußen, gefüllt von weather.js
+  'wetter-weit': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+  // Dieselben Daten, aber mit vollständigen Wegen auch beim Rauszoomen (path-tiles.js)
+  wege: { type: 'vector', tiles: ['wege://{z}/{x}/{y}'], minzoom: 12, maxzoom: 14 },
 });
