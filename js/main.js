@@ -186,7 +186,10 @@ function render() {
 function updateTerrainContours() {
   const level = Math.min(Math.floor(map.getZoom()), 14);
   const on = state.contours && state.threeD;
-  const color = state.base === 'luftbild' ? [1, 1, 1] : [0.54, 0.35, 0.17];
+  // Von Weitem zarter, in groben Schritten, damit nicht jedes Bild beim Zoomen etwas ändert
+  const strength = Math.round(Math.min(1, Math.max(0.45, 1 - (14 - map.getZoom()) * 0.2)) * 20) / 20;
+  // Auf der hellen Topo-Karte kräftiger: Dort verdecken die Linien kein Bild.
+  const color = state.base === 'luftbild' ? [1, 1, 1, strength] : [0.54, 0.35, 0.17, strength * 1.45];
   terrainContours?.set(on ? CONTOUR_INTERVALS[level] : null, color);
 }
 map.on('zoom', updateTerrainContours);

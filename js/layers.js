@@ -101,14 +101,16 @@ const topo3d = [
 
 // Straßen und Wege auf dem Luftbild: dunkler Rand, damit sie auf Schnee, Fels und Wald lesbar
 // bleiben. Türkis sind Straßen, Orange alle Wege: breit der Forstweg, schmal der Steig.
-const photoLine = (id, source, classes, color, widths) => ({
+// Durchscheinend, von Weitem mehr als aus der Nähe: Das Luftbild bleibt die Hauptsache.
+const seeThrough = (far, near) => ['interpolate', ['linear'], ['zoom'], 12, far, 15, near];
+const photoLine = (id, source, classes, color, widths, opacity = 1) => ({
   id,
   type: 'line',
   source,
   'source-layer': 'transportation',
   filter: ['all', ['in', ['get', 'class'], ['literal', classes]], ['!=', ['get', 'brunnel'], 'tunnel']],
   layout: { ...hidden, 'line-cap': 'round', 'line-join': 'round' },
-  paint: { 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], ...widths] },
+  paint: { 'line-opacity': opacity, 'line-color': color, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], ...widths] },
 });
 const bySize = (main, small) => ['match', ['get', 'class'], 'minor', small, main];
 const ofPath = (path, track) => ['match', ['get', 'class'], 'path', path, track];
@@ -116,13 +118,13 @@ const EDGE = '#1d2b30';
 const ROAD = '#4fe0d2';
 const PATH = '#ffa94d';
 const photoPaths = [
-  photoLine('weg-rand', 'wege', ['path', 'track'], EDGE, [12, ofPath(1.8, 2.5), 14, ofPath(3.2, 5), 18, ofPath(7, 12)]),
-  photoLine('weg-zufahrt-rand', 'wege', ['service'], EDGE, [12, 2.2, 14, 4.4, 18, 11]),
-  photoLine('weg-strasse-rand', 'osm', [...MAIN_ROADS, 'minor'], EDGE, [8, 1.6, 12, bySize(3.4, 2.2), 14, bySize(6.4, 4.4), 18, bySize(17, 13)]),
-  photoLine('weg-steig', 'wege', ['path'], PATH, [12, 0.9, 14, 1.6, 18, 4]),
-  photoLine('weg-forst', 'wege', ['track'], PATH, [12, 1.5, 14, 3.2, 18, 8.5]),
-  photoLine('weg-zufahrt', 'wege', ['service'], ROAD, [12, 1.2, 14, 2.6, 18, 8]),
-  photoLine('weg-strasse', 'osm', [...MAIN_ROADS, 'minor'], ROAD, [8, 0.8, 12, bySize(2.2, 1.2), 14, bySize(4.4, 2.6), 18, bySize(14, 10)]),
+  photoLine('weg-rand', 'wege', ['path', 'track'], EDGE, [12, ofPath(1.8, 2.5), 14, ofPath(3.2, 5), 18, ofPath(7, 12)], seeThrough(0.2, 0.45)),
+  photoLine('weg-zufahrt-rand', 'wege', ['service'], EDGE, [12, 2.2, 14, 4.4, 18, 11], seeThrough(0.2, 0.45)),
+  photoLine('weg-strasse-rand', 'osm', [...MAIN_ROADS, 'minor'], EDGE, [8, 1.6, 12, bySize(3.4, 2.2), 14, bySize(6.4, 4.4), 18, bySize(17, 13)], seeThrough(0.2, 0.45)),
+  photoLine('weg-steig', 'wege', ['path'], PATH, [12, 0.9, 14, 1.6, 18, 4], seeThrough(0.5, 0.8)),
+  photoLine('weg-forst', 'wege', ['track'], PATH, [12, 1.5, 14, 3.2, 18, 8.5], seeThrough(0.5, 0.8)),
+  photoLine('weg-zufahrt', 'wege', ['service'], ROAD, [12, 1.2, 14, 2.6, 18, 8], seeThrough(0.5, 0.8)),
+  photoLine('weg-strasse', 'osm', [...MAIN_ROADS, 'minor'], ROAD, [8, 0.8, 12, bySize(2.2, 1.2), 14, bySize(4.4, 2.6), 18, bySize(14, 10)], seeThrough(0.5, 0.8)),
 ];
 // Lifte in der flachen Ansicht; in 3D hängt lifts.js sie als Seile in die Luft.
 const flatLifts = [
@@ -154,8 +156,8 @@ export const layers = [
     layout: { ...hidden, 'line-join': 'round' },
     paint: {
       'line-color': '#fff',
-      'line-opacity': ['match', ['get', 'level'], 1, 0.85, 0.45],
-      'line-width': ['match', ['get', 'level'], 1, 1.6, 0.8],
+      'line-opacity': ['match', ['get', 'level'], 1, 0.65, 0.35],
+      'line-width': ['match', ['get', 'level'], 1, 1.1, 0.7],
     },
   },
   {

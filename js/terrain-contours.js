@@ -17,20 +17,22 @@ const FRAGMENT = [
   ['in float v_fog_depth;', `in float v_fog_depth;
 in highp float v_ele;
 uniform highp vec3 u_contours; // feiner Abstand, kräftiger Abstand (Meter), Pixeldichte
-uniform highp vec3 u_contour_color;
+uniform highp vec4 u_contour_color; // a: Deckkraft
 float contourLine(highp float interval, float width) {
   // Wie viele Linienabstände überstreicht ein Bildpunkt?
   highp float density = length(vec2(dFdx(v_ele), dFdy(v_ele))) / interval;
   highp float distance = abs(fract(v_ele / interval - 0.5) - 0.5) / max(density, 1e-7);
   float line = 1.0 - smoothstep(width * 0.5 - 0.5, width * 0.5 + 0.5, distance);
-  // Zu dichte Linien ausblenden, ebene Seen nicht komplett einfärben.
-  return line * (1.0 - smoothstep(0.1, 0.28, density * u_contours.z)) * smoothstep(1e-6, 1e-5, density);
+  // Ausblenden, bevor die Linien den Berg verdecken: ab 25 Bildpunkten Abstand, ganz weg bei 8.
+  // Ebene Seen nicht komplett einfärben.
+  return line * (1.0 - smoothstep(0.04, 0.125, density * u_contours.z)) * smoothstep(1e-6, 1e-5, density);
 }`],
   ['1.0-v_texture_pos.y));', `1.0-v_texture_pos.y));
 if (u_contours.x > 0.0) {
-  float minor = contourLine(u_contours.x, 1.0 * u_contours.z) * 0.5;
-  float major = contourLine(u_contours.y, 1.8 * u_contours.z) * 0.9;
-  surface_color.rgb = mix(surface_color.rgb, u_contour_color, max(minor, major));
+  float minor = contourLine(u_contours.x, 0.7 * u_contours.z) * 0.4;
+  float major = contourLine(u_contours.y, 1.1 * u_contours.z) * 0.65;
+  // Das Gelände wird in mehreren Lagen gezeichnet. Mal Deckkraft, sonst hellt jede leere Lage die Linie auf.
+  surface_color.rgb = mix(surface_color.rgb, u_contour_color.rgb * surface_color.a, max(minor, major) * u_contour_color.a);
 }`],
 ];
 
@@ -47,14 +49,14 @@ export function setupTerrainContours(map) {
   const patchedShaders = new WeakSet();
   const programs = new Set();
   let values = [0, 0, 1];
-  let color = [1, 1, 1];
+  let color = [1, 1, 1, 1];
   let failed = false;
 
   const upload = (program) => {
     const previous = gl.getParameter(gl.CURRENT_PROGRAM);
     gl.useProgram(program);
     gl.uniform3fv(gl.getUniformLocation(program, 'u_contours'), values);
-    gl.uniform3fv(gl.getUniformLocation(program, 'u_contour_color'), color);
+    gl.uniform4fv(gl.getUniformLocation(program, 'u_contour_color'), color);
     gl.useProgram(previous);
   };
 
@@ -84,7 +86,7 @@ export function setupTerrainContours(map) {
   };
 
   return {
-    // [fein, kräftig] in Metern oder null zum Ausschalten; Farbe als [rot, grün, blau] von 0 bis 1
+    // [fein, kräftig] in Metern oder null zum Ausschalten; Farbe als [rot, grün, blau, Deckkraft] von 0 bis 1
     set(intervals, nextColor) {
       const next = [...(intervals ?? [0, 0]), map.getPixelRatio()];
       if (next.every((v, i) => v === values[i]) && nextColor.every((v, i) => v === color[i])) return;
