@@ -40,7 +40,7 @@ function gridPoints(map) {
   return new Map(found.slice(0, MAX_GRID).map(({ key, point }) => [key, point]));
 }
 
-export function setupWeather(map, { slider, timeLabel, status }) {
+export function setupWeather(map, { slider, timeLabel, mini, status }) {
   addWeatherImages(map);
   let enabled = false;
   let lightMap = false;
@@ -146,7 +146,7 @@ export function setupWeather(map, { slider, timeLabel, status }) {
     const label = new Date(time * 1000).toLocaleString(LOCALE, {
       weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
     });
-    timeLabel.textContent = slider.valueAsNumber === 0 ? 'Jetzt' : label;
+    timeLabel.textContent = mini.textContent = slider.valueAsNumber === 0 ? 'Jetzt' : label;
     slider.setAttribute('aria-valuetext', timeLabel.textContent);
     if (grid) drawGrid(time);
     else if (freezing.length) {

@@ -32,7 +32,7 @@ async function searchPlaces(text, signal) {
     .slice(0, 6);
 }
 
-export function setupSearch({ input, list, onSelect }) {
+export function setupSearch({ input, list, onSelect, suggestions = places }) {
   let results = [];
   let active = -1;
   let timer;
@@ -48,7 +48,7 @@ export function setupSearch({ input, list, onSelect }) {
   const highlight = (index) => {
     active = index;
     [...list.children].forEach((item, i) => item.setAttribute('aria-selected', i === index));
-    input.setAttribute('aria-activedescendant', `treffer-${index}`);
+    input.setAttribute('aria-activedescendant', `${list.id}-${index}`);
   };
 
   const choose = (result) => {
@@ -67,7 +67,7 @@ export function setupSearch({ input, list, onSelect }) {
     list.replaceChildren(
       ...items.map((result, i) => {
         const item = document.createElement('li');
-        item.id = `treffer-${i}`;
+        item.id = `${list.id}-${i}`;
         item.role = 'option';
         const name = document.createElement('strong');
         name.textContent = result.name;
@@ -93,7 +93,7 @@ export function setupSearch({ input, list, onSelect }) {
     clearTimeout(timer);
     request?.abort();
     const text = input.value.trim();
-    if (text.length < 3) return show(places);
+    if (text.length < 3) return show(suggestions);
     timer = setTimeout(async () => {
       const current = (request = new AbortController());
       try {

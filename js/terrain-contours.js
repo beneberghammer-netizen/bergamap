@@ -86,7 +86,7 @@ export function setupTerrainContours(map) {
   return {
     // [fein, kräftig] in Metern oder null zum Ausschalten; Farbe als [rot, grün, blau] von 0 bis 1
     set(intervals, nextColor) {
-      const next = [...(intervals ?? [0, 0]), window.devicePixelRatio];
+      const next = [...(intervals ?? [0, 0]), map.getPixelRatio()];
       if (next.every((v, i) => v === values[i]) && nextColor.every((v, i) => v === color[i])) return;
       values = next;
       color = nextColor;

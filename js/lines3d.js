@@ -92,7 +92,7 @@ export function add3dLines(map, { id, before, width, casing, lift, minZoom }) {
       for (const [size, isCasing] of [[casing, 1], [width, 0]]) {
         // Der weiße Rand darf die Linie selbst nicht verdecken, deshalb merkt er sich keine Tiefe.
         gl.depthMask(!isCasing);
-        gl.uniform1f(gpu.width, size * window.devicePixelRatio);
+        gl.uniform1f(gpu.width, size * map.getPixelRatio());
         gl.uniform1f(gpu.casing, isCasing);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, data.length / STRIDE);
       }
@@ -122,13 +122,15 @@ export function add3dLines(map, { id, before, width, casing, lift, minZoom }) {
   };
 }
 
-// Ruft update auf, sobald sich das gezeichnete Gelände geändert haben kann.
+// Ruft update auf, wenn sich das gezeichnete Gelände geändert hat und die Karte stillsteht.
+// Die Berechnung dauert mehrere Bilder lang; während einer Bewegung würde sie ruckeln.
 export function onTerrainChange(map, update) {
   let timer;
   const soon = () => {
-    timer ??= setTimeout(() => { timer = undefined; update(); }, 250);
+    clearTimeout(timer);
+    timer = setTimeout(() => (map.isMoving() ? soon() : update()), 200);
   };
   map.on('move', soon);
   map.on('sourcedata', ({ sourceId, tile }) => { if (sourceId === 'gelaende' && tile) soon(); });
-  map.on('idle', update);
+  map.on('idle', soon);
 }

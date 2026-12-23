@@ -15,6 +15,7 @@ Nur am eigenen Mac starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann
 - `js/terrain-contours.js`: Höhenlinien in 3D (an die MapLibre-Version gebunden)
 - `js/photo.js`: Luftbilder der Länder überlagern
 - `js/tour.js`: Tourenplaner mit Höhenprofil und GPX
+- `js/stops.js`: Felder für Start, Zwischenstopps und Ziel, `js/picker.js`: Fadenkreuz auf der Karte
 - `js/avalanche.js`: Lawinenlagebericht der Warndienste
 - `js/offline.js`: Ausschnitte speichern, `sw.js` liefert sie ohne Netz aus
 - `js/routing.js`: Route entlang von Wegen mit Varianten (BRouter und eigene)

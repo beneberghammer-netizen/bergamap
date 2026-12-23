@@ -1,7 +1,8 @@
-// Tourenplaner: Punkte auf die Karte klicken, Auswertung und GPX.
+// Tourenplaner: Route aus Start, Ziel und Zwischenstopps, Auswertung und GPX.
 import { terrainAt } from './dem.js';
 import { add3dLines, onTerrainChange, hexToRgb } from './lines3d.js';
 import { slopeClasses } from './slope.js';
+import { MAX_STOPS, nameAt, setupStops, stopLabel } from './stops.js';
 import {
   pathBetween, variantsBetween, chooseVariant, distanceToLine, cachedLegs, restoreLegs,
 } from './routing.js';
@@ -15,7 +16,7 @@ const VARIANT_COLOR = '#6b7a85';
 // Aufstiegszeit nach der üblichen Faustregel: größerer Wert ganz, kleinerer halb
 const CLIMB_M_PER_H = 400;
 const WALK_KM_PER_H = 4;
-const TAP_RADIUS = 18; // Bildpunkte: so nah an der Route setzt ein Tipp einen Zwischenpunkt
+const TAP_RADIUS = 18; // Bildpunkte: so nah an der Route bietet ein Tipp einen Zwischenstopp an
 const NOISE_M = 4; // kleinere Auf und Abs sind Messrauschen und zählen nicht als Höhenmeter
 
 const colorFor = (slope) => slopeClasses.findLast(({ from }) => slope >= from)?.color ?? FLAT_COLOR;
@@ -43,7 +44,7 @@ function sampleRoute(points) {
   return samples;
 }
 
-// Aus den geklickten Punkten die ganze Linie machen. Ein Punkt ist [Länge, Breite, folgen]:
+// Aus den Punkten die ganze Linie machen. Ein Punkt ist [Länge, Breite, folgen, Name]:
 // `folgen` gilt für den Abschnitt zu diesem Punkt hin.
 async function buildLine(points) {
   const line = [points[0]];
@@ -122,11 +123,13 @@ export function fromGpx(text) {
   return { name: xml.getElementsByTagNameNS('*', 'name')[0]?.textContent.trim() || 'Geladene Tour', points };
 }
 
-export function setupTour(map, elements, beforeLayer) {
-  const { name, stats, profile, hint, undo, clear, save, open, file, follow, variants, summary, steep, more, details } = elements;
+// pick(Bezeichnung, Ort) wählt einen Ort mit dem Fadenkreuz, onRoute meldet eine neu eingegebene Route.
+export function setupTour(map, elements, beforeLayer, { pick, onRoute }) {
+  const { name, stats, profile, hint, undo, clear, save, open, file, follow, variants, summary, mini, steep, more, details, stops: stopList, add } = elements;
   let enabled = false;
   let clickable = true;
-  let points = [];
+  let stops = [null, null]; // Start, Zwischenstopps, Ziel; null = noch leer
+  let points = []; // die ausgefüllten Stopps
   let legs = []; // gezeichnete Linie je Abschnitt
   let history = []; // frühere Stände für „Zurück“
   let samples = [];
@@ -158,12 +161,13 @@ export function setupTour(map, elements, beforeLayer) {
   const setSegments = add3dLines(map, {
     id: 'tour-3d', before: beforeLayer, width: 4, casing: 7, lift: 0.015, minZoom: 9,
   });
+  const popup = new maplibregl.Popup({ closeButton: false, className: 'tour-popup', offset: 10 });
   const cursor = new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'tour-cursor' }) });
 
   const store = () => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        name: name.value, points, follow: follow.checked, legs: cachedLegs(points),
+        name: name.value, stops, follow: follow.checked, legs: cachedLegs(points),
       }));
     } catch { /* privater Modus: dann eben ohne Merken */ }
   };
@@ -191,10 +195,54 @@ export function setupTour(map, elements, beforeLayer) {
     }));
   };
 
-  const change = (next) => {
-    history = [...history.slice(-30), points];
-    points = next;
-    update();
+  // show: danach die Karte auf die Eingabe ausrichten
+  const change = (next, show = false) => {
+    history = [...history.slice(-30), stops];
+    stops = next;
+    return update(show);
+  };
+  const replace = (index, stop) => stops.map((old, i) => (i === index ? stop : old));
+  const place = (index, { center, name: title }, show = true) =>
+    change(replace(index, [...center, follow.checked, title]), show);
+
+  const renderStops = setupStops(stopList, add, {
+    set: (index, found) => place(index, found),
+    clear: (index) => change(replace(index, null)),
+    clearAll: () => change([null, null]),
+    remove: (index) => change(stops.filter((_, i) => i !== index)),
+    moveUp: (index) => change(stops.map((stop, i) => (i === index ? stops[i - 1] : i === index - 1 ? stops[index] : stop))),
+    async pick(index) {
+      const found = await pick(stopLabel(index, stops.length), stops[index]?.slice(0, 2));
+      // Erst die fertige Route ins Bild holen, vorher bleibt der gewählte Ausschnitt stehen
+      if (found) place(index, found, stops.every((stop, i) => stop || i === index));
+    },
+    locate(index) {
+      hint.hidden = false;
+      hint.textContent = 'Standort wird gesucht …';
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => place(index, { center: [coords.longitude, coords.latitude], name: 'Mein Standort' }),
+        () => {
+          renderStops(stops);
+          hint.textContent = 'Dein Standort ist nicht verfügbar. Erlaub ihn im Browser oder such den Ort.';
+        },
+        { enableHighAccuracy: true, timeout: 15000 },
+      );
+    },
+  });
+  add.addEventListener('click', () => {
+    change([...stops.slice(0, -1), null, stops.at(-1)]);
+    stopList.querySelectorAll('input')[stops.length - 2].focus();
+  });
+
+  // Karte auf die Route ausrichten, frei von Suche, Leiste und Fenster
+  const showRoute = () => {
+    const bounds = new maplibregl.LngLatBounds();
+    (legs.length ? legs.flat() : points).forEach((position) => bounds.extend(position.slice(0, 2)));
+    const small = matchMedia('(max-width: 640px)').matches;
+    map.fitBounds(bounds, {
+      padding: small ? { top: 110, bottom: 220, left: 40, right: 60 } : { top: 90, bottom: 70, left: 470, right: 80 },
+      maxZoom: 14.5, pitch: map.getPitch(), bearing: map.getBearing(), duration: 900,
+    });
   };
 
   // Stelle auf der Route unter dem Finger: { leg, lngLat }, oder undefined
@@ -226,10 +274,10 @@ export function setupTour(map, elements, beforeLayer) {
       if (index === 0) element.classList.add('start');
       else if (index < points.length - 1) element.classList.add('between');
       const marker = new maplibregl.Marker({ element, draggable: points.length <= MAX_MARKERS })
-        .setLngLat(points[index]).addTo(map);
+        .setLngLat(points[index].slice(0, 2)).addTo(map);
       marker.on('dragend', () => {
         const { lng, lat } = marker.getLngLat();
-        change(points.map((point, i) => (i === index ? [lng, lat, point[2]] : point)));
+        change(replace(stops.indexOf(points[index]), [lng, lat, points[index][2], nameAt(map, { lng, lat })]));
       });
       element.addEventListener('click', (event) => event.stopPropagation()); // kein neuer Punkt
       return marker;
@@ -327,22 +375,24 @@ export function setupTour(map, elements, beforeLayer) {
 
   const drawStats = () => {
     const ready = samples.length > 1;
-    undo.disabled = clear.disabled = points.length === 0;
+    undo.disabled = history.length === 0;
+    clear.disabled = points.length === 0;
     save.disabled = !ready;
     stats.replaceChildren();
-    summary.textContent = '';
+    summary.textContent = mini.textContent = '';
     steep.textContent = '';
     hint.hidden = false;
     if (!ready) {
+      mini.textContent = 'Tour planen';
       hint.textContent = points.length
-        ? 'Klick auf den nächsten Punkt deiner Route.'
-        : 'Klick auf die Karte, um den Start zu setzen.';
+        ? `Jetzt fehlt noch ${stops[0] ? 'das Ziel' : 'der Start'}.`
+        : 'Gib Start und Ziel ein oder wähl sie mit dem Symbol rechts im Feld auf der Karte.';
       return;
     }
     const result = analyse(samples);
     const minutes = Math.round((result.hours * 60) / 5) * 5;
     const time = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} h`;
-    summary.textContent = `${kilometres(result.distance)} · ${Math.round(result.up)} Hm · ${time}`;
+    summary.textContent = mini.textContent = `${kilometres(result.distance)} · ${Math.round(result.up)} Hm · ${time}`;
     const entries = [
       ['Strecke', kilometres(result.distance)],
       ['Aufstieg', `${Math.round(result.up)} Hm`],
@@ -360,8 +410,7 @@ export function setupTour(map, elements, beforeLayer) {
       item.append(term, description);
       stats.append(item);
     }
-    const tip = points.length === 2 ? 'Tipp auf die Route für einen Zwischenpunkt.' : '';
-    hint.textContent = routeNote + tip;
+    hint.textContent = routeNote;
     hint.hidden = !hint.textContent;
     steep.textContent = (result.steepDistance >= SAMPLE_M
       ? `${Math.round(result.steepDistance / 10) * 10} m der Route liegen in Hängen ab 30°. Hänge darüber sind nicht berücksichtigt.`
@@ -369,8 +418,11 @@ export function setupTour(map, elements, beforeLayer) {
   };
 
   // Nach jeder Änderung: Route neu auswerten. `run` verwirft überholte Ergebnisse.
-  async function update() {
+  async function update(show = false) {
     const current = ++run;
+    points = stops.filter(Boolean);
+    popup.remove();
+    renderStops(stops);
     store();
     drawMarkers();
     cursor.remove();
@@ -408,17 +460,27 @@ export function setupTour(map, elements, beforeLayer) {
     drawStats();
     drawProfile();
     draw();
+    if (show) {
+      showRoute();
+      if (samples.length > 1 && stops.every(Boolean)) onRoute();
+    }
     try { await drawVariants(current); } catch { /* ohne Höhendaten keine Varianten */ }
     if (current === run) draw();
   }
 
-  map.on('click', ({ lngLat, point }) => {
-    if (!enabled || !clickable || points.length > MAX_MARKERS) return;
+  map.on('click', ({ point }) => {
+    if (!enabled || !clickable || stops.length >= MAX_STOPS) return;
     const hit = routeAt(point);
-    if (hit) { // Zwischenpunkt: folgt Wegen wie der Abschnitt, in dem er liegt
-      const [before, after] = [points.slice(0, hit.leg + 1), points.slice(hit.leg + 1)];
-      change([...before, [...hit.lngLat, after[0][2]], ...after]);
-    } else change([...points, [lngLat.lng, lngLat.lat, follow.checked]]);
+    if (!hit) return; // ein Tipp daneben ändert nichts
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '+ Zwischenstopp hier';
+    button.addEventListener('click', () => {
+      const next = points[hit.leg + 1]; // folgt Wegen wie der Abschnitt, in dem er liegt
+      const title = nameAt(map, { lng: hit.lngLat[0], lat: hit.lngLat[1] });
+      change(stops.flatMap((stop) => (stop === next ? [[...hit.lngLat, next[2], title], stop] : [stop])));
+    });
+    popup.setLngLat(hit.lngLat).setDOMContent(button).addTo(map);
   });
   onTerrainChange(map, () => { if (enabled) draw3d(); });
 
@@ -434,25 +496,25 @@ export function setupTour(map, elements, beforeLayer) {
   });
   profile.addEventListener('pointerleave', () => { cursor.remove(); drawStats(); });
 
-  // Am Handy zuerst nur das Wichtigste, damit die Karte sichtbar bleibt
   const showDetails = (on) => {
     details.hidden = !on;
     more.setAttribute('aria-expanded', on);
     more.textContent = on ? 'Weniger' : 'Mehr';
   };
-  showDetails(!matchMedia('(max-width: 640px)').matches);
+  showDetails(true);
   more.addEventListener('click', () => showDetails(details.hidden));
 
   follow.addEventListener('change', store); // gilt ab dem nächsten Punkt
   undo.addEventListener('click', () => {
-    points = history.pop() ?? points.slice(0, -1);
+    stops = history.pop() ?? stops;
     update();
   });
   clear.addEventListener('click', () => {
     if (points.length > 2 && !confirm('Diese Tour löschen?')) return;
-    points = [];
+    stops = [null, null];
     history = [];
     name.value = '';
+    name.dispatchEvent(new Event('input'));
     update();
   });
   name.addEventListener('change', store);
@@ -472,13 +534,11 @@ export function setupTour(map, elements, beforeLayer) {
     if (points.length > 2 && !confirm('Die geladene Tour ersetzt deine aktuelle. Fortfahren?')) return;
     try {
       const tour = fromGpx(await selected.text());
-      points = tour.points;
+      stops = tour.points.map((point) => [...point, false, 'Punkt aus GPX']);
       history = [];
       name.value = tour.name;
-      const bounds = new maplibregl.LngLatBounds();
-      points.forEach((point) => bounds.extend(point));
-      map.fitBounds(bounds, { padding: 100, pitch: map.getPitch(), bearing: map.getBearing() });
-      update();
+      name.dispatchEvent(new Event('input'));
+      update(true);
     } catch {
       hint.hidden = false;
       hint.textContent = 'In dieser Datei habe ich keine Route gefunden.';
@@ -487,23 +547,27 @@ export function setupTour(map, elements, beforeLayer) {
 
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (Array.isArray(saved?.points)) {
-      points = saved.points;
+    // points: ältere Form ohne Namen und ohne leere Felder
+    const known = saved?.stops ?? saved?.points?.map(([lng, lat, on]) => [lng, lat, on, 'Kartenpunkt']);
+    if (Array.isArray(known)) {
+      stops = known;
+      while (stops.length < 2) stops.push(null);
+      points = stops.filter(Boolean);
       follow.checked = saved.follow ?? true;
       restoreLegs(saved.legs ?? []);
       name.value = saved.name ?? '';
     }
   } catch { /* nichts Brauchbares gespeichert */ }
 
+  renderStops(stops);
+
   return {
     setEnabled(on, takesClicks) {
       clickable = takesClicks;
-      map.getCanvas().style.cursor = on && takesClicks ? 'crosshair' : '';
       if (on !== enabled) {
         enabled = on;
-        if (on) map.doubleClickZoom.disable();
-        else map.doubleClickZoom.enable();
         cursor.remove();
+        popup.remove();
         if (on) update();
         else {
           drawMarkers();

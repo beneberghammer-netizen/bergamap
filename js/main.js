@@ -10,6 +10,8 @@ import { setupTerrainContours } from './terrain-contours.js';
 import { setupTrackpad } from './gestures.js';
 import { setupLifts } from './lifts.js';
 import { setupTour } from './tour.js';
+import { setupPicker } from './picker.js';
+import { addClearButton } from './fields.js';
 import { setupAvalanche } from './avalanche.js';
 import { setupOffline } from './offline.js';
 import { pathTile } from './path-tiles.js';
@@ -47,6 +49,8 @@ const map = new maplibregl.Map({
   minZoom: 1,
   maxZoom: 19,
   maxPitch: 80,
+  // iPhones haben 3: gut doppelt so viele Bildpunkte wie bei 2, aber kaum sichtbar schärfer
+  pixelRatio: Math.min(window.devicePixelRatio, 2),
   attributionControl: { compact: true },
   transformRequest: (url, type) => (type === 'Tile' && url.startsWith('https://tiles.openfreemap.org/')
     ? { url: url.replace('https://', 'seite://') } : undefined),
@@ -81,8 +85,11 @@ map.addControl(new maplibregl.ScaleControl());
 
 // ---- Ansicht: ein Zustand, daraus folgt alles Sichtbare ----
 
-// panel: welches Fenster ausgeklappt ist. Tour, Wetter und Lawine laufen auch eingeklappt weiter.
-const state = { panel: null, base: 'luftbild', slope: false, weather: false, avalanche: false, tour: false, paths: true, parking: true, contours: true, threeD: true };
+// panel: welches Fenster offen ist. Tour, Wetter und Lawine laufen auch ohne Fenster weiter.
+// tall: am Handy ganz aufgezogen; sonst bleibt nur ein Streifen, damit man die Karte sieht.
+const state = { panel: null, tall: true, base: 'luftbild', slope: false, weather: false, avalanche: false, tour: false, paths: true, parking: true, contours: true, threeD: true };
+const phone = matchMedia('(max-width: 640px)');
+const sheets = document.querySelector('.sheets');
 const baseButtons = document.querySelectorAll('[data-base]');
 const legend = document.getElementById('legend');
 const slopeButton = document.getElementById('toggle-slope');
@@ -95,6 +102,7 @@ const button3d = document.getElementById('toggle-3d');
 const weather = setupWeather(map, {
   slider: document.getElementById('weather-time'),
   timeLabel: document.getElementById('weather-label'),
+  mini: document.getElementById('weather-mini'),
   status: document.getElementById('weather-status'),
 });
 
@@ -158,6 +166,11 @@ function render() {
     button.classList.toggle('running', Boolean(state[panel])); // Punkt am Symbol: läuft im Hintergrund
     document.getElementById(panel).hidden = state.panel !== panel;
   }
+  const small = phone.matches && !state.tall;
+  sheets.classList.toggle('small', small);
+  for (const button of document.querySelectorAll('.fold')) {
+    button.setAttribute('aria-label', small ? 'Aufziehen' : phone.matches ? 'Verkleinern' : 'Einklappen');
+  }
   pathButton.setAttribute('aria-pressed', state.paths);
   pathButton.disabled = topo2d; // dort sind die Wege fest im Kartenbild
   parkingButton.setAttribute('aria-pressed', state.parking);
@@ -200,7 +213,15 @@ map.once('style.load', () => {
     save: tourElement('save'), open: tourElement('open'), file: tourElement('file'),
     follow: tourElement('follow'), variants: tourElement('variants'),
     summary: tourElement('summary'), steep: tourElement('steep'), more: tourElement('more'), details: tourElement('details'),
-  }, 'hoehenlinien-zahlen');
+    mini: tourElement('mini'), stops: tourElement('stops'), add: tourElement('add'),
+  }, 'hoehenlinien-zahlen', {
+    pick: setupPicker(map, {
+      box: document.getElementById('pick'), label: document.getElementById('pick-label'),
+      confirm: document.getElementById('pick-confirm'), cancel: document.getElementById('pick-cancel'),
+    }),
+    onRoute: () => resize(false), // Route steht: Platz für die Karte
+  });
+  addClearButton(tourElement('name'), () => tourElement('name').dispatchEvent(new Event('change')));
   avalanche = setupAvalanche(map, {
     status: document.getElementById('avalanche-status'), content: document.getElementById('avalanche-report'),
   }, 'weg-rand');
@@ -232,12 +253,41 @@ for (const button of panelButtons) {
     const { panel } = button.dataset;
     const open = state.panel !== panel;
     state.panel = open ? panel : null;
+    state.tall = true;
     if (panel in state) state[panel] = open;
     render();
   });
 }
+const resize = (tall) => { if (state.tall !== tall) { state.tall = tall; render(); } };
 const fold = () => { state.panel = null; render(); };
-for (const button of document.querySelectorAll('.fold')) button.addEventListener('click', fold);
+for (const button of document.querySelectorAll('.fold')) {
+  button.addEventListener('click', () => (phone.matches ? resize(!state.tall) : fold()));
+}
+
+// Am Handy: Fenster am Kopf hoch- und runterziehen, der Streifen lässt sich überall greifen.
+let grab = null;
+sheets.addEventListener('pointerdown', ({ target, clientY }) => {
+  const handle = state.tall ? target.closest('header') : target.closest('.sheet');
+  grab = phone.matches && handle && !target.closest('input') ? clientY : null;
+});
+addEventListener('pointerup', ({ clientY }) => {
+  const pulled = grab === null ? 0 : clientY - grab;
+  grab = null;
+  if (pulled < -24) resize(true);
+  else if (pulled > 24) (state.tall && state.panel !== 'layers' ? resize(false) : fold());
+});
+addEventListener('pointercancel', () => { grab = null; });
+
+// Wer die Karte bewegt, will sie sehen. Nur echte Gesten haben ein originalEvent.
+for (const type of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart']) {
+  map.on(type, ({ originalEvent }) => {
+    if (!originalEvent || !phone.matches || !state.panel || !state.tall) return;
+    if (state.panel === 'layers') fold();
+    else resize(false);
+  });
+}
+map.on('click', () => { if (state.panel === 'avalanche') resize(true); }); // Bericht der angetippten Region
+phone.addEventListener('change', render);
 pathButton.addEventListener('click', () => { state.paths = !state.paths; render(); });
 parkingButton.addEventListener('click', () => { state.parking = !state.parking; render(); });
 contourButton.addEventListener('click', () => { state.contours = !state.contours; render(); });
@@ -256,6 +306,7 @@ setupTrackpad(map, () => state.threeD);
 // ---- Suche ----
 
 let marker;
+addClearButton(document.getElementById('search'), () => marker?.remove());
 setupSearch({
   input: document.getElementById('search'),
   list: document.getElementById('results'),

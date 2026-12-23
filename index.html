@@ -59,7 +59,9 @@
       </button>
     </section>
     <section id="tour" class="sheet" aria-labelledby="tour-title" hidden>
-      <header><h2 id="tour-title">Tour planen</h2><button type="button" class="fold" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></header>
+      <header><h2 id="tour-title"><span class="full">Tour planen</span><span class="mini" id="tour-mini"></span></h2><button type="button" class="fold" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></header>
+      <ol id="tour-stops" aria-label="Start, Zwischenstopps und Ziel"></ol>
+      <button type="button" id="tour-add">+ Zwischenstopp</button>
       <div class="tour-bar">
         <strong id="tour-summary"></strong>
         <button type="button" id="tour-undo" aria-label="Letzten Schritt zurück" title="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
@@ -68,11 +70,11 @@
       <div id="tour-variants" role="group" aria-label="Routenvorschläge"></div>
       <p id="tour-hint" aria-live="polite"></p>
       <div id="tour-details" hidden>
-        <label class="switch"><input id="tour-follow" type="checkbox" checked> Wegen folgen</label>
+        <label class="switch"><input id="tour-follow" type="checkbox" checked> <span>Wegen folgen<small>Gilt für Punkte, die du neu setzt</small></span></label>
         <dl id="tour-stats"></dl>
         <svg id="tour-profile" viewBox="0 0 300 90" preserveAspectRatio="none" role="img" aria-label="Höhenprofil"></svg>
         <p id="tour-steep"></p>
-        <input id="tour-name" type="text" placeholder="Name der Tour" aria-label="Name der Tour" autocomplete="off">
+        <div class="field"><input id="tour-name" type="text" placeholder="Name der Tour" aria-label="Name der Tour" autocomplete="off"></div>
         <div class="actions">
           <button type="button" id="tour-open">GPX laden</button>
           <button type="button" id="tour-save">GPX speichern</button>
@@ -82,7 +84,7 @@
       <input id="tour-file" type="file" accept=".gpx,application/gpx+xml" hidden>
     </section>
     <section id="weather" class="sheet" aria-labelledby="weather-title" hidden>
-      <header><h2 id="weather-title">Wetter</h2><button type="button" class="fold" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></header>
+      <header><h2 id="weather-title"><span class="full">Wetter</span><span class="mini" id="weather-mini"></span></h2><button type="button" class="fold" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></header>
       <p id="weather-label" class="big"></p>
       <input id="weather-time" type="range" min="0" max="71" value="0" aria-label="Zeitpunkt der Vorhersage">
       <p id="weather-status"></p>
@@ -106,6 +108,15 @@
       <p id="offline-status" aria-live="polite"></p>
       <ul id="offline-list" aria-label="Gespeicherte Ausschnitte"></ul>
     </section>
+  </div>
+
+  <div id="pick" hidden>
+    <svg class="cross" viewBox="0 0 64 64" aria-hidden="true"><g class="edge"><circle cx="32" cy="32" r="15"/><path d="M32 4v20M32 40v20M4 32h20M40 32h20"/></g><circle cx="32" cy="32" r="15"/><path d="M32 4v20M32 40v20M4 32h20M40 32h20"/><circle class="dot" cx="32" cy="32" r="2.5"/></svg>
+    <div class="pick-bar">
+      <strong id="pick-label" aria-live="polite"></strong>
+      <p>Schieb die Karte, bis das Kreuz an der richtigen Stelle ist.</p>
+      <div class="actions"><button type="button" id="pick-cancel">Abbrechen</button><button type="button" id="pick-confirm"></button></div>
+    </div>
   </div>
 
   <aside id="legend" aria-label="Legende Hangneigung" hidden><ul id="legend-classes"></ul></aside>
