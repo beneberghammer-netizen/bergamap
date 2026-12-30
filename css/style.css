@@ -71,7 +71,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   border-radius: 20px; background: var(--solid);
 }
 #results li { padding: 9px 12px; border-radius: 12px; cursor: pointer; }
-#results li[aria-selected="true"], #results li[role]:hover { background: var(--soft); }
+#results li[aria-selected="true"] { background: var(--soft); }
 #results strong, .stop-results strong { font-weight: 600; }
 #results .message { cursor: default; color: var(--quiet); }
 #results span { display: block; font-size: 13px; color: var(--quiet); }
@@ -80,7 +80,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .icon-button { flex: none; display: grid; place-items: center; width: 38px; height: 42px; padding: 0; color: var(--quiet); }
 .icon-button svg { width: 20px; }
 :placeholder-shown + .when-filled { display: none; }
-.icon-button:hover { color: var(--text); }
 .search .icon-button { margin-right: 6px; }
 
 /* ---- Leiste mit Symbolen ---- */
@@ -94,7 +93,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 }
 .dock svg, .dock b { width: 24px; height: 24px; }
 .dock b { display: grid; place-items: center; font-size: 15px; letter-spacing: -.02em; }
-.dock button:hover { background: var(--soft); color: var(--text); }
 .dock [aria-pressed="true"] { color: var(--accent); }
 .dock [aria-expanded="true"] { background: var(--soft); color: var(--accent); }
 .dock .running[aria-expanded="false"]::after {
@@ -156,9 +154,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .actions.wide { grid-template-columns: 1fr; }
 .actions button, #offline-list button { min-height: 42px; padding: 4px 12px; border-radius: 14px; background: var(--soft); color: var(--accent); font-weight: 600; }
-.actions button:hover:enabled, #offline-list button:hover:enabled { background: var(--press); }
 .actions #tour-save, .actions #offline-start, .actions #pick-confirm { background: var(--fill); color: #fff; }
-.actions #tour-save:hover:enabled, .actions #offline-start:hover:enabled, .actions #pick-confirm:hover:enabled { background: #0a7ff5; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 38px; margin-top: 6px; cursor: pointer; }
 .switch input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 
@@ -181,7 +177,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .stop-results { flex: 0 0 100%; margin: 4px 0 0; padding: 0; list-style: none; border-radius: 14px; background: var(--card); }
 .stop-results li { padding: 8px 12px; cursor: pointer; }
 .stop-results li + li { border-top: 1px solid var(--line); }
-.stop-results [aria-selected="true"], .stop-results li[role]:hover { background: var(--soft); }
+.stop-results [aria-selected="true"] { background: var(--soft); }
 .stop-results span { display: block; font-size: 13px; color: var(--quiet); }
 #tour-add { min-height: 40px; padding: 0 0 0 24px; color: var(--accent); }
 .tour-popup .maplibregl-popup-content { padding: 0; border-radius: 16px; background: var(--solid); box-shadow: var(--shadow); }
@@ -303,9 +299,18 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .maplibregl-map .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
 .maplibregl-map .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: brightness(0) invert(var(--icons, 0)); }
 .maplibregl-map .maplibregl-ctrl-geolocate-active .maplibregl-ctrl-icon { filter: none; }
-.maplibregl-map .maplibregl-ctrl-group button:hover { background: var(--soft); }
 .maplibregl-map .maplibregl-ctrl-attrib { background: rgb(255 255 255 / .72); color: #17242d; font-size: 11px; }
 
+/* Nur mit echter Maus: Am Handy bliebe der Effekt nach dem Antippen stehen und sähe aus wie „ausgewählt“. */
+@media (hover: hover) and (pointer: fine) {
+  #results li[role]:hover { background: var(--soft); }
+  .icon-button:hover { color: var(--text); }
+  .dock button:not([aria-pressed="true"], [aria-expanded="true"]):hover { color: var(--text); }
+  .actions button:hover:enabled, #offline-list button:hover:enabled { background: var(--press); }
+  .actions #tour-save:hover:enabled, .actions #offline-start:hover:enabled, .actions #pick-confirm:hover:enabled { background: #0a7ff5; }
+  .stop-results li[role]:hover { background: var(--soft); }
+  .maplibregl-map .maplibregl-ctrl-group button:hover { background: var(--soft); }
+}
 @media (max-width: 640px) {
   :root { --gap: 10px; --dock: calc(76px + env(safe-area-inset-bottom)); }
   /* Unschärfe müsste das Handy bei jeder Kartenbewegung neu berechnen: solange fast deckend statt glasig */
