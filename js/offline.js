@@ -62,10 +62,10 @@ function listTiles(bounds, sharp, osmUrl) {
 async function saveApp() {
   const used = performance.getEntriesByType('resource').map(({ name }) => name.split('?')[0])
     .filter((url) => url.startsWith(location.origin) || url.startsWith('https://unpkg.com/'));
-  const fonts = ['Noto Sans Regular', 'Noto Sans Bold'].flatMap((font) =>
+  const fonts = ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'].flatMap((font) =>
     ['0-255', '256-511', '8192-8447'].map((range) =>
       GLYPHS_URL.replace('{fontstack}', encodeURIComponent(font)).replace('{range}', range)));
-  const urls = new Set([location.pathname, 'manifest.webmanifest', 'data/lifts.json', 'js/hazard-worker.js', PLANET_URL, ...fonts, ...used]);
+  const urls = new Set([location.pathname, 'manifest.webmanifest', 'data/lifts.json', 'data/regions.json', 'js/hazard-worker.js', PLANET_URL, ...fonts, ...used]);
   const responses = await Promise.all([...urls].map((url) => fetch(url)));
   if (responses.some(({ ok }) => !ok)) throw new Error('App unvollständig');
 }

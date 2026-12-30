@@ -4,6 +4,7 @@
 const BULLETIN_URL = 'https://static.avalanche.report/eaws_bulletins/{date}/{date}-{region}{lang}.json';
 const REGION_URL = 'https://regions.avalanches.org/micro-regions/{region}_micro-regions.geojson.json';
 const FRESH_MS = 30 * 60 * 1000;
+const RETRY_MS = 4 * 60 * 1000; // ohne gültigen Bericht öfter nachsehen, etwa kurz nach 17 Uhr
 const MIN_ZOOM = 7; // weiter draußen wären es alle Alpenländer auf einmal
 
 // Warndienste mit ihrem Gebiet [West, Süd, Ost, Nord]
@@ -80,7 +81,7 @@ const dateIn = (days) => new Date(Date.now() + days * 86400000).toLocaleDateStri
 const hourNow = () => Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Vienna' }));
 
 async function fetchJson(url) {
-  const response = await fetch(url);
+  const response = await fetch(url, { cache: 'no-cache' }); // immer nachfragen, ob es eine neuere Fassung gibt
   if (response.status === 404 || response.status === 403) return null;
   if (!response.ok) throw new Error(`Lawinendaten ${response.status}`);
   return response.json();
@@ -231,6 +232,7 @@ export function setupAvalanche(map, { status, content, onChange = () => {} }, be
   let enabled = false;
   let selectable = false;
   let selected;
+  let selectedAt; // Stelle, für die der Bericht gewählt wurde
   let shown; // was gerade im Fenster steht, damit Aufgeklapptes beim Nachladen offen bleibt
   const services = new Map(); // Region → { time, shapes, bulletins } oder { time, failed }
   const loading = new Set();
@@ -262,6 +264,18 @@ export function setupAvalanche(map, { status, content, onChange = () => {} }, be
   };
   const shapes = () => [...services.values()].flatMap((service) => service.shapes ?? []);
   const regionAt = ({ lng, lat }) => shapes().find(({ geometry }) => contains(geometry, [lng, lat]))?.properties.id;
+
+  function selectAt(lngLat) {
+    const region = regionAt(lngLat);
+    if (region) [selected, selectedAt] = [region, lngLat];
+    return region;
+  }
+  // Ist die gewählte Stelle aus dem Bild geschoben, gilt der Bericht für die neue Kartenmitte.
+  // Sonst läse man den Bericht einer Region, die gar nicht mehr zu sehen ist.
+  function followMap() {
+    if (!selectedAt || map.getBounds().contains(selectedAt)) return;
+    if (!selectAt(map.getCenter())) selected = selectedAt = undefined;
+  }
 
   // Alles, was hazard.js zum Einfärben der Hänge braucht. Regionen ohne gültigen Bericht fehlen.
   function conditions() {
@@ -320,28 +334,38 @@ export function setupAvalanche(map, { status, content, onChange = () => {} }, be
     }
     loading.delete(region);
     if (!enabled) return;
-    selected ??= regionAt(map.getCenter());
+    if (!selected) selectAt(map.getCenter());
     draw();
   }
 
+  const stale = (region) => {
+    const { time = 0, bulletins } = services.get(region) ?? {};
+    const valid = bulletins && [...bulletins.values()].some(({ bulletin }) => !expired(bulletin));
+    return Date.now() - time > (bulletins && !valid ? RETRY_MS : FRESH_MS);
+  };
+
   function loadVisible() {
     if (!enabled) return;
+    followMap();
+    if (!selected) selectAt(map.getCenter());
     if (map.getZoom() >= MIN_ZOOM) {
       const { lng, lat } = map.getCenter();
       const reach = Math.max(0.15, 250 / 2 ** map.getZoom()); // Grad; ungefähr der sichtbare Ausschnitt
       for (const [region, [west, south, east, north]] of Object.entries(SERVICES)) {
         const near = lng + reach > west && lng - reach < east && lat + reach > south && lat - reach < north;
-        const stale = Date.now() - (services.get(region)?.time ?? 0) > FRESH_MS;
-        if (near && stale && !loading.has(region)) loadService(region);
+        if (near && stale(region) && !loading.has(region)) loadService(region);
       }
     }
     draw();
   }
   map.on('moveend', loadVisible);
   setInterval(loadVisible, 5 * 60 * 1000); // abgelaufene Berichte verschwinden auch ohne Bewegung
+  // Wieder hervorgeholt: Das Handy hält die Uhr an, solange die Karte im Hintergrund liegt.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadVisible(); });
+  addEventListener('pageshow', loadVisible);
   map.on('click', ({ lngLat }) => {
     if (!enabled || !selectable) return;
-    selected = regionAt(lngLat) ?? selected;
+    selectAt(lngLat);
     draw();
   });
 
@@ -354,7 +378,7 @@ export function setupAvalanche(map, { status, content, onChange = () => {} }, be
       if (on === enabled) return;
       enabled = on;
       for (const id of ['lawine-flaeche', 'lawine-rand']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
-      if (on) { selected = regionAt(map.getCenter()); loadVisible(); }
+      if (on) { selected = selectedAt = undefined; loadVisible(); }
     },
   };
 }

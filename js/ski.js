@@ -2,7 +2,10 @@
 // Lizenz CC BY-ND 4.0: Die Daten werden unverändert von der Quelle geladen und nur zum Zeichnen
 // umgerechnet. Keine veränderte Kopie ins Projekt legen. Nicht enthalten und nicht erlaubt sind
 // die Risikofarben von Skitourenguru: https://wiki.skitourenguru.com/de/articles/a0083.html
+import { gradeText, joinPieces } from './ski-details.js';
+
 const SOURCE = 'skirouten';
+const CHOSEN = 'skitour-gewaehlt';
 const LAYERS = ['skirouten-rand', 'skirouten'];
 // Fester Stand, damit sich Daten und Lizenz nicht unbemerkt ändern. sw.js hebt ihn auf dem Gerät auf.
 const DATA = 'https://raw.githubusercontent.com/skitourenguru/Routes/e0bb9fd4e90ec9e49ba614f81b44e5b26fef4df6/Austria/Austria_';
@@ -11,15 +14,12 @@ const ATTRIBUTION = 'Skirouten © <a href="https://github.com/skitourenguru/Rout
   + '<a href="https://creativecommons.org/licenses/by-nd/4.0/">CC BY-ND 4.0</a>';
 const TAP_PX = 10;
 const MAX_LISTED = 5;
-// SAC-Skala, Stelle = Wert im Datensatz; 0 heißt unbekannt
-const GRADES = [null, 'L', 'L+', 'WS−', 'WS', 'WS+', 'ZS−', 'ZS', 'ZS+', 'S−', 'S', 'S+', 'SS−', 'SS', 'SS+', 'AS−', 'AS', 'AS+', 'EX'];
-
-export function setupSki(map, beforeLayer, { status, canTap }) {
+export function setupSki(map, beforeLayer, { status, canTap, onSelect }) {
   const idleText = status.textContent;
-  const popup = new maplibregl.Popup({ closeButton: false, className: 'ski-popup', offset: 8, maxWidth: '280px' });
+  const popup = new maplibregl.Popup({ closeButton: false, className: 'ski-popup', offset: 8, maxWidth: '280px', padding: { top: 72, right: 0, bottom: 100, left: 0 } }); // nicht unter Suche und Leiste
   let enabled = false;
   let loading = false;
-  let loaded = false;
+  let data = null; // Touren und ihre Verläufe, sobald geladen
 
   map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: ATTRIBUTION });
   for (const [id, widths, opacity] of [
@@ -33,8 +33,26 @@ export function setupSki(map, beforeLayer, { status, canTap }) {
     }, beforeLayer);
   }
 
+  map.addSource(CHOSEN, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  for (const [id, color, width] of [[`${CHOSEN}-rand`, '#ffffff', 8], [CHOSEN, '#7a3fe0', 4.5]]) {
+    map.addLayer({
+      id, type: 'line', source: CHOSEN,
+      layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': width },
+    }, beforeLayer);
+  }
+  const highlight = (parts) => map.getSource(CHOSEN).setData({
+    type: 'FeatureCollection',
+    features: parts.map(({ line }) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } })),
+  });
+  function choose(tour) {
+    popup.remove();
+    const parts = joinPieces(tour.pieces, data.lines, data.places);
+    highlight(parts);
+    onSelect(tour, parts);
+  }
+
   function load() {
-    if (loading || loaded) return;
+    if (loading || data) return;
     loading = true;
     status.textContent = 'Wird geladen …';
     const worker = new Worker('js/ski-worker.js');
@@ -44,9 +62,9 @@ export function setupSki(map, beforeLayer, { status, canTap }) {
       finish('Laden hat nicht geklappt. Aus- und wieder einschalten.');
     };
     worker.onerror = fail;
-    worker.onmessage = ({ data: { blob, error } }) => {
+    worker.onmessage = ({ data: { blob, error, ...rest } }) => {
       if (error) { fail(error); return; }
-      loaded = true;
+      data = rest;
       map.getSource(SOURCE).setData(URL.createObjectURL(blob));
       finish(idleText);
     };
@@ -58,29 +76,34 @@ export function setupSki(map, beforeLayer, { status, canTap }) {
     const box = [[point.x - TAP_PX, point.y - TAP_PX], [point.x + TAP_PX, point.y + TAP_PX]];
     const hits = map.queryRenderedFeatures(box, { layers: [LAYERS[1]] })
       .flatMap(({ properties }) => JSON.parse(properties.routes));
-    const routes = [...new Map(hits.map((route) => [route.join('|'), route])).values()];
-    if (!routes.length) return;
+    const tours = [...new Set(hits)].map((index) => data.tours[index]);
+    if (!tours.length) return;
+    if (tours.length === 1) { choose(tours[0]); return; }
 
     const list = document.createElement('ul');
-    for (const [start, stop, name, grade] of routes.slice(0, MAX_LISTED)) {
+    for (const tour of tours.slice(0, MAX_LISTED)) {
       const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
       const title = document.createElement('strong');
-      title.textContent = stop ?? 'Skitour';
+      title.textContent = tour.stop ?? 'Skitour';
       const details = document.createElement('span');
-      details.textContent = [start && `ab ${start}`, name, GRADES[grade] && `Schwierigkeit ${GRADES[grade]}`]
-        .filter(Boolean).join(' · ');
-      item.append(title, details);
+      details.textContent = [tour.start && `ab ${tour.start}`, tour.name, gradeText(tour.grade)].filter(Boolean).join(' · ');
+      button.append(title, details);
+      button.addEventListener('click', () => choose(tour));
+      item.append(button);
       list.append(item);
     }
-    if (routes.length > MAX_LISTED) {
+    if (tours.length > MAX_LISTED) {
       const more = document.createElement('li');
-      more.textContent = `und ${routes.length - MAX_LISTED} weitere`;
+      more.textContent = `und ${tours.length - MAX_LISTED} weitere`;
       list.append(more);
     }
     popup.setLngLat(lngLat).setDOMContent(list).addTo(map);
   });
 
   return {
+    clearSelection: () => highlight([]),
     setEnabled(on, lightMap) {
       map.setPaintProperty(LAYERS[0], 'line-color', lightMap ? '#ffffff' : '#1c1433');
       map.setPaintProperty(LAYERS[1], 'line-color', lightMap ? '#6a35c9' : '#c3a5ff');

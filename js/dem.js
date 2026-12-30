@@ -50,7 +50,7 @@ function cachedTile(x, y) {
   return tile;
 }
 
-// Höhe in Metern und Hangneigung in Grad an einem Ort
+// Höhe in Metern, Hangneigung in Grad und Hangrichtung (0 = Nord, 90 = Ost) an einem Ort
 export async function terrainAt(lngLat) {
   const { x: worldX, y: worldY } = maplibregl.MercatorCoordinate.fromLngLat(lngLat);
   const count = 2 ** QUERY_ZOOM;
@@ -73,5 +73,9 @@ export async function terrainAt(lngLat) {
   const [left, right, up, down] = [clamp(c - r), clamp(c + r), clamp(w - r), clamp(w + r)];
   const dx = (at(right, w) - at(left, w)) / ((right - left) * metres);
   const dy = (at(c, down) - at(c, up)) / ((down - up) * metres);
-  return { elevation, slope: (Math.atan(Math.hypot(dx, dy)) * 180) / Math.PI };
+  return {
+    elevation,
+    slope: (Math.atan(Math.hypot(dx, dy)) * 180) / Math.PI,
+    azimuth: ((Math.atan2(-dx, dy) * 180) / Math.PI + 360) % 360, // dorthin fällt der Hang ab
+  };
 }

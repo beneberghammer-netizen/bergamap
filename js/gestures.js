@@ -52,6 +52,7 @@ export function setupTrackpad(map, is3d) {
     if (Math.abs(deltaX) > 2 * Math.abs(deltaY)) deltaY = 0;
     else if (Math.abs(deltaY) > 2 * Math.abs(deltaX)) deltaX = 0;
     map.jumpTo({
+      elevation: map.transform.elevation, // sonst springt die Höhe, sobald neue Daten da sind
       bearing: map.getBearing() - deltaX * ROTATE_PER_PIXEL,
       pitch: Math.min(map.getMaxPitch(), Math.max(0, map.getPitch() + deltaY * TILT_PER_PIXEL)),
     });
@@ -67,7 +68,7 @@ export function setupTrackpad(map, is3d) {
   container.addEventListener('gesturechange', (event) => {
     event.preventDefault();
     const twist = Math.sign(event.rotation) * Math.max(0, Math.abs(event.rotation) - TWIST_THRESHOLD);
-    map.jumpTo({ zoom: start.zoom + Math.log2(event.scale), bearing: start.bearing - twist });
+    map.jumpTo({ elevation: map.transform.elevation, zoom: start.zoom + Math.log2(event.scale), bearing: start.bearing - twist });
   });
   container.addEventListener('gestureend', (event) => event.preventDefault());
 }

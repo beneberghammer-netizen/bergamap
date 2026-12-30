@@ -42,7 +42,37 @@ const labelParts = (temperatures, images, lightMap) => [
     : []),
 ];
 
+// Namen von Gebirgsgruppen und Tälern: eigene Farben, damit man sie nicht mit Orten verwechselt
+export const REGION_LAYERS = {
+  taeler: { photo: '#bfe4ff', topo: '#1c5f91' },
+  gruppen: { photo: '#ffe3b0', topo: '#7a4614' },
+  untergruppen: { photo: '#ffe3b0', topo: '#7a4614' },
+};
+const GROUPS_SPLIT_ZOOM = 9.4; // ab hier Untergruppen statt der großen Gruppen
+
 const hidden = { visibility: 'none' };
+const groupNames = (id, kind, zooms, size) => ({
+  id,
+  type: 'symbol',
+  source: 'regionen',
+  ...zooms,
+  filter: ['==', ['get', 'art'], kind],
+  layout: {
+    ...hidden,
+    'text-field': ['get', 'name'],
+    'text-font': ['Noto Sans Bold'],
+    'text-transform': 'uppercase',
+    'text-letter-spacing': 0.16,
+    'text-line-height': 1.35,
+    'text-max-width': 8,
+    'text-size': size,
+    'text-padding': 5,
+    'text-variable-anchor': ['center', 'top', 'bottom'], // weicht dem Wettersymbol aus
+    'text-radial-offset': 1.1,
+    'symbol-sort-key': ['-', 0, ['get', 'km']], // große Gruppen zuerst
+  },
+  paint: { 'text-halo-width': 1.4 },
+});
 const raster = (id, paint = {}) => ({ id, type: 'raster', source: id, layout: hidden, paint });
 
 // Eigene Topo-Karte für 3D. Flächen und Wege liegen auf dem Gelände, alles andere
@@ -240,6 +270,30 @@ export const layers = [
     paint: { 'text-halo-width': 1.6 },
   },
   {
+    // Der Name läuft am Tal entlang. Weit draußen nur lange Täler.
+    id: 'taeler',
+    type: 'symbol',
+    source: 'regionen',
+    minzoom: 8.5,
+    maxzoom: 13.5,
+    filter: ['all', ['==', ['get', 'art'], 'tal'],
+      ['>=', ['get', 'km'], ['step', ['zoom'], 38, 9, 24, 10, 12, 11, 5]]],
+    layout: {
+      ...hidden,
+      'symbol-placement': 'line',
+      'symbol-spacing': 420,
+      'text-field': ['get', 'name'],
+      'text-font': ['Noto Sans Italic'],
+      'text-pitch-alignment': 'viewport', // flach aufs Gelände gelegt wäre die Schrift schräg kaum lesbar
+      'text-letter-spacing': 0.1,
+      'text-size': ['interpolate', ['linear'], ['get', 'km'], 5, 12.5, 40, 15],
+      'text-max-angle': 32,
+      'text-padding': 4,
+      'symbol-sort-key': ['-', 0, ['get', 'km']],
+    },
+    paint: { 'text-halo-width': 1.5 },
+  },
+  {
     id: 'orte-weit',
     type: 'symbol',
     source: 'osm',
@@ -260,6 +314,11 @@ export const layers = [
     },
     paint: { 'text-halo-width': 1.6 },
   },
+  // Über den Orten: Die Städte können ausweichen, der Name einer Gruppe gehört in ihre Mitte.
+  groupNames('gruppen', 'gruppe', { minzoom: 6.8, maxzoom: GROUPS_SPLIT_ZOOM },
+    ['interpolate', ['linear'], ['zoom'], 7, 10.5, 9.4, 14.5]),
+  groupNames('untergruppen', 'untergruppe', { minzoom: GROUPS_SPLIT_ZOOM, maxzoom: 12 },
+    ['interpolate', ['linear'], ['zoom'], 9.4, 12.5, 12, 16]),
   {
     // Steht über den Orten: Wird es eng, bleibt das Wetter und der Ortsname rückt.
     id: 'wetter-weit',

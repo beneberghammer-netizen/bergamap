@@ -13,14 +13,16 @@ onmessage = async ({ data: { segmentsUrl, routesUrl } }) => {
       return response.json();
     }));
 
-    // Ein Stück Spur gehört oft zu mehreren Touren.
+    // Ein Stück Spur gehört oft zu mehreren Touren. In der Karte steht nur deren Nummer.
     const routesOf = new Map();
-    for (const { properties: { segments: ids, start, stop, name, mdiff } } of routes.features) {
-      for (const id of new Set((ids ?? '').split(',').map(Number))) {
+    const tours = routes.features.map(({ properties: { segments: ids, start, stop, name, mdiff, msdd, type } }, index) => {
+      const pieces = (ids ?? '').split(',').filter(Boolean).map(Number);
+      for (const id of new Set(pieces)) {
         if (!routesOf.has(id)) routesOf.set(id, []);
-        routesOf.get(id).push([start, stop, name, mdiff]);
+        routesOf.get(id).push(index);
       }
-    }
+      return { start, stop, name, grade: mdiff, depot: msdd, type, pieces };
+    });
 
     const { forward } = proj4(AUSTRIA, 'WGS84');
     const round = (degrees) => Math.round(degrees * 1e6) / 1e6; // rund 10 cm
@@ -28,13 +30,26 @@ onmessage = async ({ data: { segmentsUrl, routesUrl } }) => {
       .filter(({ properties, geometry }) => geometry && routesOf.has(Number(properties.id)))
       .map(({ properties, geometry }) => ({
         type: 'Feature',
-        properties: { routes: JSON.stringify(routesOf.get(Number(properties.id))) },
+        properties: {
+          id: Number(properties.id), caution: properties.caution, foot: properties.foot,
+          routes: JSON.stringify(routesOf.get(Number(properties.id))),
+        },
         geometry: {
           type: 'LineString',
           coordinates: geometry.coordinates.map(([x, y]) => forward([x, y]).map(round)),
         },
       }));
-    postMessage({ blob: new Blob([JSON.stringify({ type: 'FeatureCollection', features })], { type: 'application/json' }) });
+    // Verläufe für die Beschreibung, platzsparend als eine lange Zahlenreihe
+    const lines = new Float32Array(features.reduce((sum, { geometry }) => sum + geometry.coordinates.length * 2, 0));
+    const places = new Map(); // Stück -> [Anfang, Ende, Vorsicht, zu Fuß]
+    let end = 0;
+    for (const { properties: { id, caution, foot }, geometry } of features) {
+      const begin = end;
+      for (const point of geometry.coordinates) { lines.set(point, end); end += 2; }
+      places.set(id, [begin, end, caution === 1, foot === 1]);
+    }
+    for (const { properties } of features) { delete properties.id; delete properties.caution; delete properties.foot; }
+    postMessage({ tours, lines, places, blob: new Blob([JSON.stringify({ type: 'FeatureCollection', features })], { type: 'application/json' }) }, [lines.buffer]);
   } catch (error) {
     postMessage({ error: String(error) });
   }

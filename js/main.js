@@ -1,6 +1,6 @@
 import { DEM_URL, GLYPHS_URL, createSources } from './sources.js';
 import {
-  layers, PHOTO_LAYERS, PHOTO_PATH_LAYERS, FLAT_LIFT_LAYERS, TOPO_3D_LAYERS, TOPO_PATH_LAYERS, LABEL_LAYERS,
+  layers, PHOTO_LAYERS, PHOTO_PATH_LAYERS, FLAT_LIFT_LAYERS, TOPO_3D_LAYERS, TOPO_PATH_LAYERS, LABEL_LAYERS, REGION_LAYERS,
   peakLineImage, hutImage, parkingImage,
 } from './layers.js';
 import { places } from './places.js';
@@ -8,11 +8,13 @@ import { registerSlope, slopeClasses } from './slope.js';
 import { registerPhotoProtocol } from './photo.js';
 import { setupTerrainContours } from './terrain-contours.js';
 import { setupTrackpad } from './gestures.js';
+import { setupCamera } from './camera.js';
 import { setupLifts } from './lifts.js';
 import { setupTour } from './tour.js';
 import { setupPicker } from './picker.js';
 import { addClearButton } from './fields.js';
 import { setupSki } from './ski.js';
+import { setupSkiDetails } from './ski-details.js';
 import { setupHazard, MIN_ZOOM as HAZARD_ZOOM } from './hazard.js';
 import { hazardClasses } from './hazard-rules.js';
 import { setupAvalanche } from './avalanche.js';
@@ -46,14 +48,20 @@ const contourLabelUrl = contours.contourProtocolUrl({
 const TERRAIN = { source: 'gelaende', exaggeration: 1 };
 const { center, zoom, pitch, bearing } = places[0];
 
+// Handys haben wenig Grafikspeicher. Wird er zu voll, startet Safari die Seite neu.
+const saveMemory = matchMedia('(pointer: coarse), (max-width: 640px)').matches;
+
 const map = new maplibregl.Map({
   container: 'map',
   center, zoom, pitch, bearing,
   minZoom: 1,
   maxZoom: 19,
   maxPitch: 80,
+  centerClampedToGround: false, // camera.js führt die Höhe nach, ohne dass das Bild springt
   // iPhones haben 3: gut doppelt so viele Bildpunkte wie bei 2, aber kaum sichtbar schärfer
   pixelRatio: Math.min(window.devicePixelRatio, 2),
+  // Kacheln außerhalb des Bilds; Nachladen geht schnell, sw.js hat sie noch.
+  maxTileCacheSize: saveMemory ? 12 : null,
   attributionControl: { compact: true },
   transformRequest: (url, type) => (type === 'Tile' && url.startsWith('https://tiles.openfreemap.org/')
     ? { url: url.replace('https://', 'seite://') } : undefined),
@@ -119,6 +127,7 @@ let offline;
 let avalanche;
 let ski;
 let hazard;
+let skiDetails;
 let ready = false; // vorher reagieren nur die Knöpfe, die Karte zieht nach dem Laden nach
 
 // Knöpfe, Fenster und Legende. Braucht die Karte nicht und reagiert deshalb schon beim Laden.
@@ -139,9 +148,10 @@ function renderControls({ topo2d, topo3d, hazardOn }) {
     button.classList.toggle('running', Boolean(state[panel])); // Punkt am Symbol: läuft im Hintergrund
     document.getElementById(panel).hidden = state.panel !== panel;
   }
+  document.getElementById('skitour').hidden = state.panel !== 'skitour'; // öffnet sich von der Karte aus
   const small = phone.matches && !state.tall;
   sheets.classList.toggle('small', small);
-  for (const button of document.querySelectorAll('.fold')) {
+  for (const button of document.querySelectorAll('.fold:not(.close)')) {
     button.setAttribute('aria-label', small ? 'Aufziehen' : phone.matches ? 'Verkleinern' : 'Einklappen');
   }
   pathButton.setAttribute('aria-pressed', state.paths);
@@ -190,6 +200,7 @@ function render() {
     orte: topo3d || state.weather,
     'orte-weit': !topo2d, // die fertige Topo-Karte hat eigene Ortsnamen
     'wetter-weit': state.weather,
+    ...Object.fromEntries(Object.keys(REGION_LAYERS).map((id) => [id, !topo2d])),
   };
   for (const [id, on] of Object.entries(visible)) {
     map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
@@ -199,6 +210,10 @@ function render() {
     map.setPaintProperty(id, 'text-color', photo ? '#fff' : '#17242d');
     map.setPaintProperty(id, 'text-halo-color', photo ? 'rgba(15,28,38,.85)' : 'rgba(255,255,255,.9)');
   }
+  for (const [id, colors] of Object.entries(REGION_LAYERS)) {
+    map.setPaintProperty(id, 'text-color', photo ? colors.photo : colors.topo);
+    map.setPaintProperty(id, 'text-halo-color', photo ? 'rgba(15,28,38,.8)' : 'rgba(255,255,255,.9)');
+  }
   map.setPaintProperty('hoehenlinien', 'line-color', photo ? '#fff' : '#8a5a2b');
   lifts.setVisible(state.threeD && state.paths);
   tour.setEnabled(state.tour, state.panel !== 'avalanche'); // dort wählt ein Klick die Region
@@ -206,6 +221,7 @@ function render() {
   avalanche.setEnabled(state.avalanche, state.panel === 'avalanche', hazardOn ? 0 : state.slope ? 0.12 : 0.34);
   hazard.setEnabled(hazardOn);
   ski.setEnabled(state.ski, !photo);
+  if (state.panel !== 'skitour') { ski.clearSelection(); skiDetails.clear(); }
   offline.setEnabled(state.panel === 'offline');
 
   weather.setEnabled(state.weather, !photo);
@@ -259,8 +275,19 @@ map.once('style.load', () => {
     status: document.getElementById('avalanche-status'), content: document.getElementById('avalanche-report'),
     onChange: (current) => hazard.update(current),
   }, 'weg-rand');
+  const skiElement = (id) => document.getElementById(`skitour-${id}`);
+  skiDetails = setupSkiDetails(map, {
+    title: skiElement('title'), mini: skiElement('mini'), route: skiElement('route'), text: skiElement('text'),
+    stats: skiElement('stats'), profile: skiElement('profile'), note: skiElement('note'), search: skiElement('search'),
+  });
   ski = setupSki(map, 'hoehenlinien-zahlen', {
     status: document.getElementById('ski-status'),
+    onSelect(tour, parts) {
+      state.panel = 'skitour';
+      state.tall = true;
+      render();
+      skiDetails.show(tour, parts);
+    },
     // Lawinenbericht, Fadenkreuz und die eigene Tour gehen beim Tippen vor.
     canTap: (point) => state.panel !== 'avalanche' && !document.body.classList.contains('picking') && !tour.covers(point),
   });
@@ -298,11 +325,21 @@ for (const button of panelButtons) {
     render();
   });
 }
+// Maßstab und Quellenangabe rücken am Handy über den eingeklappten Streifen
+new ResizeObserver(() => {
+  const strip = sheets.classList.contains('small') ? sheets.offsetHeight + 8 : 0;
+  document.documentElement.style.setProperty('--strip', `${strip}px`);
+}).observe(sheets);
 const resize = (tall) => { if (state.tall !== tall) { state.tall = tall; render(); } };
 const fold = () => { state.panel = null; render(); };
 for (const button of document.querySelectorAll('.fold')) {
-  button.addEventListener('click', () => (phone.matches ? resize(!state.tall) : fold()));
+  button.addEventListener('click', () => (phone.matches && !button.classList.contains('close') ? resize(!state.tall) : fold()));
 }
+
+// Ein Tipp auf den Titel im Streifen zieht das Fenster auf
+sheets.addEventListener('click', ({ target }) => {
+  if (phone.matches && !state.tall && target.closest('header') && !target.closest('button')) resize(true);
+});
 
 // Am Handy: Fenster am Kopf hoch- und runterziehen, der Streifen lässt sich überall greifen.
 let grab = null;
@@ -345,6 +382,27 @@ button3d.addEventListener('click', () => {
 // Weniger Nachrutschen: Bei flachem Blick legt die Karte sonst nach dem Loslassen Kilometer zurück.
 map.dragPan.enable({ linearity: 0.3, maxSpeed: 500, deceleration: 3500 });
 setupTrackpad(map, () => state.threeD);
+setupCamera(map, TERRAIN.source);
+
+// Glaseffekt am Handy nur bei ruhiger Karte (css/style.css)
+let still;
+map.on('movestart', () => { clearTimeout(still); document.body.classList.add('moving'); });
+map.on('moveend', () => {
+  clearTimeout(still);
+  still = setTimeout(() => document.body.classList.remove('moving'), 200);
+});
+
+// MapLibre malt jedes Geländestück erst in ein Bild mit 2048 Punkten Kantenlänge, bis zu 30 Stück.
+// 1024 brauchen nur ein Viertel des Speichers und passen zur Auflösung am Handy. Eine offizielle
+// Einstellung gibt es nicht; ändert sich das Innere der Bibliothek, bleibt es beim Alten.
+if (saveMemory) {
+  map.on('terrain', () => {
+    const pool = map.painter.renderToTexture?.pool;
+    if (!map.terrain || !pool || pool._objects?.length !== 0) return;
+    map.terrain.qualityFactor = 1;
+    pool._tileSize = map.terrain.tileManager.tileSize;
+  });
+}
 
 // ---- Hinweis beim Öffnen ----
 
