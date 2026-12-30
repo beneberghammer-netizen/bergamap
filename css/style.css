@@ -101,6 +101,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .key .road { height: 6px; }
 .key .track { height: 5px; background: #ffa94d; }
 .key .trail { height: 2px; background: #ffa94d; }
+.key .ski { width: 22px; height: 4px; background: #c3a5ff; }
+.key.topo .ski { background: #6a35c9; }
 .key.topo .road { background: #fff; }
 .key.topo .track { background: #a87b48; }
 .key.topo .trail { background: #e0561f; }
@@ -122,6 +124,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .switch input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 
 /* ---- Tour ---- */
+.tour-start { display: flex; justify-content: space-between; align-items: center; }
+#tour-clear { min-height: 40px; padding: 0 6px; color: var(--quiet); font-size: 14px; text-decoration: underline; }
+#tour-clear[hidden] { display: none; }
 #tour-stops { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .stop { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .stop > span { flex: 1; }
@@ -291,6 +296,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   #tour header { margin-bottom: 4px; }
   #tour-hint { margin-top: 6px; }
   .sheets:has(#avalanche:not([hidden])) { max-height: 46%; }
+  /* Von Anfang an volle Höhe: Sonst springt der Schalter unter dem Finger weg, sobald der Bericht da ist. */
+  .sheets:not(.small):has(#avalanche:not([hidden])) { height: 46%; }
+  .sheets:not(.small) #avalanche { flex: 1; }
   .sheet .actions button { min-height: 42px; }
   .maplibregl-ctrl-top-right { top: calc(60px + env(safe-area-inset-top)); }
   .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: var(--dock); }

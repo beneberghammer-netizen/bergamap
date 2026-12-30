@@ -119,54 +119,15 @@ let offline;
 let avalanche;
 let ski;
 let hazard;
-let ready = false; // vorher merkt sich state die Klicks, gezeichnet wird beim Laden
+let ready = false; // vorher reagieren nur die Knöpfe, die Karte zieht nach dem Laden nach
 
-function render() {
-  if (!ready) return;
-  const photo = state.base === 'luftbild';
-  // Topo gibt es zweimal: fertige Karte für 2D (mit eigenen Linien und Namen), eigene Karte für 3D.
-  const topo3d = !photo && state.threeD;
-  const topo2d = !photo && !state.threeD;
-  const visible = {
-    ...Object.fromEntries(PHOTO_LAYERS.map((id) => [id, photo])),
-    ...Object.fromEntries(TOPO_3D_LAYERS.map((id) => [id, topo3d])),
-    ...Object.fromEntries(PHOTO_PATH_LAYERS.map((id) => [id, photo && state.paths])),
-    ...Object.fromEntries(TOPO_PATH_LAYERS.map((id) => [id, topo3d && state.paths])),
-    ...Object.fromEntries(FLAT_LIFT_LAYERS.map((id) => [id, photo && !state.threeD && state.paths])),
-    'weg-namen': !topo2d && state.paths,
-    parkplaetze: !topo2d && state.parking,
-    huetten: topo3d || (photo && state.paths),
-    topo: topo2d,
-    hangneigung: state.slope,
-    hoehenlinien: !topo2d && state.contours && !(state.threeD && terrainContours?.active),
-    'hoehenlinien-zahlen': !topo2d && state.contours,
-    gipfel: !topo2d || state.weather,
-    orte: topo3d || state.weather,
-    'orte-weit': !topo2d, // die fertige Topo-Karte hat eigene Ortsnamen
-    'wetter-weit': state.weather,
-  };
-  for (const [id, on] of Object.entries(visible)) {
-    map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
-  }
-
+// Knöpfe, Fenster und Legende. Braucht die Karte nicht und reagiert deshalb schon beim Laden.
+function renderControls({ topo2d, topo3d, hazardOn }) {
   // Legende passend zur Karte. Die fertige 2D-Topo-Karte hat eigene Zeichen.
   const key = document.querySelector('#toggle-paths .key');
   key.hidden = topo2d;
   key.classList.toggle('topo', topo3d);
-
-  for (const id of LABEL_LAYERS) {
-    map.setPaintProperty(id, 'text-color', photo ? '#fff' : '#17242d');
-    map.setPaintProperty(id, 'text-halo-color', photo ? 'rgba(15,28,38,.85)' : 'rgba(255,255,255,.9)');
-  }
-  map.setPaintProperty('hoehenlinien', 'line-color', photo ? '#fff' : '#8a5a2b');
-  lifts.setVisible(state.threeD && state.paths);
-  tour.setEnabled(state.tour, state.panel !== 'avalanche'); // dort wählt ein Klick die Region
-  // Eingefärbte Hänge oder Hangneigung: Regionen zarter, sonst mischen sich zwei Farbskalen.
-  const hazardOn = state.avalanche && state.hazard;
-  avalanche.setEnabled(state.avalanche, state.panel === 'avalanche', hazardOn ? 0 : state.slope ? 0.12 : 0.34);
-  hazard.setEnabled(hazardOn);
-  ski.setEnabled(state.ski, !photo);
-  offline.setEnabled(state.panel === 'offline');
+  document.querySelector('#toggle-ski .key').classList.toggle('topo', state.base === 'topo');
 
   for (const button of baseButtons) {
     button.setAttribute('aria-pressed', button.dataset.base === state.base);
@@ -202,6 +163,51 @@ function render() {
   }));
   legendNote.hidden = !hazardOn;
   updateLegendNote();
+}
+
+function render() {
+  const photo = state.base === 'luftbild';
+  // Topo gibt es zweimal: fertige Karte für 2D (mit eigenen Linien und Namen), eigene Karte für 3D.
+  const topo3d = !photo && state.threeD;
+  const topo2d = !photo && !state.threeD;
+  const hazardOn = state.avalanche && state.hazard;
+  renderControls({ topo2d, topo3d, hazardOn });
+  if (!ready) return;
+  const visible = {
+    ...Object.fromEntries(PHOTO_LAYERS.map((id) => [id, photo])),
+    ...Object.fromEntries(TOPO_3D_LAYERS.map((id) => [id, topo3d])),
+    ...Object.fromEntries(PHOTO_PATH_LAYERS.map((id) => [id, photo && state.paths])),
+    ...Object.fromEntries(TOPO_PATH_LAYERS.map((id) => [id, topo3d && state.paths])),
+    ...Object.fromEntries(FLAT_LIFT_LAYERS.map((id) => [id, photo && !state.threeD && state.paths])),
+    'weg-namen': !topo2d && state.paths,
+    parkplaetze: !topo2d && state.parking,
+    huetten: topo3d || (photo && state.paths),
+    topo: topo2d,
+    hangneigung: state.slope,
+    hoehenlinien: !topo2d && state.contours && !(state.threeD && terrainContours?.active),
+    'hoehenlinien-zahlen': !topo2d && state.contours,
+    gipfel: !topo2d || state.weather,
+    orte: topo3d || state.weather,
+    'orte-weit': !topo2d, // die fertige Topo-Karte hat eigene Ortsnamen
+    'wetter-weit': state.weather,
+  };
+  for (const [id, on] of Object.entries(visible)) {
+    map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  }
+
+  for (const id of LABEL_LAYERS) {
+    map.setPaintProperty(id, 'text-color', photo ? '#fff' : '#17242d');
+    map.setPaintProperty(id, 'text-halo-color', photo ? 'rgba(15,28,38,.85)' : 'rgba(255,255,255,.9)');
+  }
+  map.setPaintProperty('hoehenlinien', 'line-color', photo ? '#fff' : '#8a5a2b');
+  lifts.setVisible(state.threeD && state.paths);
+  tour.setEnabled(state.tour, state.panel !== 'avalanche'); // dort wählt ein Klick die Region
+  // Eingefärbte Hänge oder Hangneigung: Regionen zarter, sonst mischen sich zwei Farbskalen.
+  avalanche.setEnabled(state.avalanche, state.panel === 'avalanche', hazardOn ? 0 : state.slope ? 0.12 : 0.34);
+  hazard.setEnabled(hazardOn);
+  ski.setEnabled(state.ski, !photo);
+  offline.setEnabled(state.panel === 'offline');
+
   weather.setEnabled(state.weather, !photo);
   updateTerrainContours();
 }
@@ -224,6 +230,10 @@ map.on('zoom', updateTerrainContours);
 
 map.once('style.load', () => {
   ready = true;
+  if (!state.threeD) { // schon beim Laden auf 2D getippt
+    map.setTerrain(null);
+    map.jumpTo({ pitch: 0, bearing: 0 });
+  }
   map.addImage('gipfel-linie', peakLineImage(), { pixelRatio: 2 });
   map.addImage('parkplatz', parkingImage(), { pixelRatio: 2 });
   map.addImage('huette', hutImage(), { pixelRatio: 2 });
@@ -324,10 +334,11 @@ hazardButton.addEventListener('click', () => { state.hazard = !state.hazard; if 
 skiButton.addEventListener('click', () => { state.ski = !state.ski; render(); });
 contourButton.addEventListener('click', () => { state.contours = !state.contours; render(); });
 button3d.addEventListener('click', () => {
-  if (!ready) return;
   state.threeD = !state.threeD;
-  map.setTerrain(state.threeD ? TERRAIN : null);
-  map.easeTo(state.threeD ? { pitch: 65 } : { pitch: 0, bearing: 0 });
+  if (ready) {
+    map.setTerrain(state.threeD ? TERRAIN : null);
+    map.easeTo(state.threeD ? { pitch: 65 } : { pitch: 0, bearing: 0 });
+  }
   render();
 });
 

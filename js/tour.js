@@ -138,6 +138,7 @@ export function setupTour(map, elements, beforeLayer, { pick, onRoute }) {
   let variantMarkers = [];
   let run = 0;
   let routeNote = '';
+  let restored = false; // Tour vom letzten Besuch, noch unverändert
 
   map.addSource('tour', { type: 'geojson', attribution: 'Routen: © <a href="https://brouter.de">BRouter</a>', data: { type: 'FeatureCollection', features: [] } });
   for (const [id, color, width] of [['tour-rand', '#fff', 7], ['tour-2d', ['get', 'color'], 4]]) {
@@ -198,6 +199,7 @@ export function setupTour(map, elements, beforeLayer, { pick, onRoute }) {
   // show: danach die Karte auf die Eingabe ausrichten
   const change = (next, show = false) => {
     history = [...history.slice(-30), stops];
+    restored = false;
     stops = next;
     return update(show);
   };
@@ -376,7 +378,7 @@ export function setupTour(map, elements, beforeLayer, { pick, onRoute }) {
   const drawStats = () => {
     const ready = samples.length > 1;
     undo.disabled = history.length === 0;
-    clear.disabled = points.length === 0;
+    clear.hidden = points.length === 0;
     save.disabled = !ready;
     stats.replaceChildren();
     summary.textContent = mini.textContent = '';
@@ -410,7 +412,7 @@ export function setupTour(map, elements, beforeLayer, { pick, onRoute }) {
       item.append(term, description);
       stats.append(item);
     }
-    hint.textContent = routeNote;
+    hint.textContent = (restored ? 'Das ist deine letzte Tour. ' : '') + routeNote;
     hint.hidden = !hint.textContent;
     steep.textContent = (result.steepDistance >= SAMPLE_M
       ? `${Math.round(result.steepDistance / 10) * 10} m der Route liegen in Hängen ab 30°. Hänge darüber sind nicht berücksichtigt.`
@@ -510,12 +512,9 @@ export function setupTour(map, elements, beforeLayer, { pick, onRoute }) {
     update();
   });
   clear.addEventListener('click', () => {
-    if (points.length > 2 && !confirm('Diese Tour löschen?')) return;
-    stops = [null, null];
-    history = [];
     name.value = '';
     name.dispatchEvent(new Event('input'));
-    update();
+    change([null, null]); // „Zurück“ holt die Punkte wieder
   });
   name.addEventListener('change', store);
   save.addEventListener('click', () => {
@@ -553,6 +552,7 @@ export function setupTour(map, elements, beforeLayer, { pick, onRoute }) {
       stops = known;
       while (stops.length < 2) stops.push(null);
       points = stops.filter(Boolean);
+      restored = points.length > 0;
       follow.checked = saved.follow ?? true;
       restoreLegs(saved.legs ?? []);
       name.value = saved.name ?? '';

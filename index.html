@@ -48,24 +48,24 @@
       <button type="button" id="toggle-paths" class="option" aria-pressed="true">
         <span>Wege &amp; Lifte<small class="key"><i class="road"></i>Straße<i class="track"></i>Forstweg<i class="trail"></i>Fußweg</small></span><i class="knob"></i>
       </button>
-      <button type="button" id="toggle-parking" class="option" aria-pressed="true">
-        <span>Parkplätze<small>Beim Heranzoomen mit Namen</small></span><i class="knob"></i>
-      </button>
       <button type="button" id="toggle-ski" class="option" aria-pressed="false">
-        <span>Skitouren<small id="ski-status">Österreich, Bayern, Südtirol · © ÖAV, DAV, AVS</small></span><i class="knob"></i>
-      </button>
-      <button type="button" id="toggle-contours" class="option" aria-pressed="true">
-        <span>Höhenlinien<small>Abstand passt sich dem Zoom an</small></span><i class="knob"></i>
+        <span>Skitouren<small class="key"><i class="ski"></i>Lila Linie, antippen für Details</small><small id="ski-status">Österreich, Bayern, Südtirol · © ÖAV, DAV, AVS</small></span><i class="knob"></i>
       </button>
       <button type="button" id="toggle-slope" class="option" aria-pressed="false">
         <span>Hangneigung<small>Nur Steilheit, keine Lawinenbeurteilung</small></span><i class="knob"></i>
+      </button>
+      <button type="button" id="toggle-parking" class="option" aria-pressed="true">
+        <span>Parkplätze<small>Beim Heranzoomen mit Namen</small></span><i class="knob"></i>
+      </button>
+      <button type="button" id="toggle-contours" class="option" aria-pressed="true">
+        <span>Höhenlinien<small>Abstand passt sich dem Zoom an</small></span><i class="knob"></i>
       </button>
       <button type="button" id="open-notice">Nutzungshinweise</button>
     </section>
     <section id="tour" class="sheet" aria-labelledby="tour-title" hidden>
       <header><h2 id="tour-title"><span class="full">Tour planen</span><span class="mini" id="tour-mini"></span></h2><button type="button" class="fold" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></header>
       <ol id="tour-stops" aria-label="Start, Zwischenstopps und Ziel"></ol>
-      <button type="button" id="tour-add">+ Zwischenstopp</button>
+      <div class="tour-start"><button type="button" id="tour-add">+ Zwischenstopp</button><button type="button" id="tour-clear">Neue Tour</button></div>
       <div class="tour-bar">
         <strong id="tour-summary"></strong>
         <button type="button" id="tour-undo" aria-label="Letzten Schritt zurück" title="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
@@ -82,7 +82,6 @@
         <div class="actions">
           <button type="button" id="tour-open">GPX laden</button>
           <button type="button" id="tour-save">GPX speichern</button>
-          <button type="button" id="tour-clear">Tour löschen</button>
         </div>
       </div>
       <input id="tour-file" type="file" accept=".gpx,application/gpx+xml" hidden>
