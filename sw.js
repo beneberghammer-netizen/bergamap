@@ -63,8 +63,17 @@ async function unchanging(event) {
   return response;
 }
 
+// GitHub erlaubt Browsern, Dateien 10 Minuten ungefragt wiederzuverwenden. Nach einem Update träfe
+// so die neue Seite auf altes Programm und neue Schalter blieben tot. Deshalb immer nachfragen.
+function fetchFresh(request) {
+  if (new URL(request.url).origin !== self.location.origin) return fetch(request);
+  // Seitenaufrufe lassen sich nicht mit Optionen wiederholen, nur über ihre Adresse.
+  if (request.mode === 'navigate') return fetch(request.url, { cache: 'no-cache', redirect: 'manual' });
+  return fetch(request, { cache: 'no-cache' });
+}
+
 async function newestFirst(event, key, name) {
-  const network = fetch(event.request).then((response) => {
+  const network = fetchFresh(event.request).then((response) => {
     store(event, key, response, name);
     return response;
   });
