@@ -24,6 +24,12 @@ onmessage = async ({ data: { segmentsUrl, routesUrl } }) => {
       return { start, stop, name, grade: mdiff, depot: msdd, type, pieces };
     });
 
+    // Zwei Touren mit gleichem Start, Ziel und Namen lassen sich nicht auseinanderhalten.
+    const label = ({ start, stop, name }) => JSON.stringify([start, stop, name]);
+    const seen = new Map();
+    for (const tour of tours) seen.set(label(tour), (seen.get(label(tour)) ?? 0) + 1);
+    for (const tour of tours) tour.twin = seen.get(label(tour)) > 1;
+
     const { forward } = proj4(AUSTRIA, 'WGS84');
     const round = (degrees) => Math.round(degrees * 1e6) / 1e6; // rund 10 cm
     const features = segments.features

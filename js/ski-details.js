@@ -7,10 +7,10 @@ const DIRECTIONS = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'We
 // SAC-Skala, Stelle = Wert im Datensatz; 0 heißt unbekannt
 const GRADES = [null, 'L', 'L+', 'WS−', 'WS', 'WS+', 'ZS−', 'ZS', 'ZS+', 'S−', 'S', 'S+', 'SS−', 'SS', 'SS+', 'AS−', 'AS', 'AS+', 'EX'];
 const GRADE_NAMES = { L: 'leicht', WS: 'wenig schwierig', ZS: 'ziemlich schwierig', S: 'schwierig', SS: 'sehr schwierig', AS: 'außerordentlich schwierig', EX: 'extrem schwierig' };
+const TRAVERSE = 3;
 const TYPES = {
   1: 'Endet an einem Ort ohne Zufahrt, meist einer Hütte.',
   2: 'Beginnt an einem Ort ohne Zufahrt, meist einer Hütte. Der Weg dorthin ist nicht mitgerechnet.',
-  3: 'Überschreitung oder Rundtour.',
 };
 
 export function gradeText(grade) {
@@ -42,13 +42,27 @@ export function joinPieces(pieces, lines, places) {
 
 const lengthOf = (line) => line.slice(1).reduce((sum, point, i) =>
   sum + new maplibregl.LngLat(...line[i]).distanceTo(new maplibregl.LngLat(...point)), 0);
+// Lieber keine Beschreibung als eine falsche: Nur Touren, die klar von einem Start zu einem Ziel hinaufführen.
+const MAX_GAP_M = 20;
+const MAX_BELOW_TOP_M = 30;
+export function isClearTour(tour, parts) {
+  const gaps = parts.slice(1).map(({ line }, i) =>
+    new maplibregl.LngLat(...parts[i].line.at(-1)).distanceTo(new maplibregl.LngLat(...line[0])));
+  return Boolean(tour.start && tour.stop) && !tour.twin && tour.type !== TRAVERSE
+    && new Set(tour.pieces).size === tour.pieces.length && gaps.every((gap) => gap <= MAX_GAP_M);
+}
+export function isClearClimb(samples, { up, down, highest }) {
+  return samples.every(({ elevation, slope }) => Number.isFinite(elevation) && Number.isFinite(slope))
+    && up >= 100 && highest - samples.at(-1).elevation <= MAX_BELOW_TOP_M && down <= Math.max(50, up * 0.1);
+}
+
 const roundTo = (value, step) => Math.round(value / step) * step;
 const metres = (value) => `${value.toLocaleString('de-DE')} m`;
 
 // Wo die Spur in steilen Hängen liegt: Höhen und die häufigsten Hangrichtungen
 function steepText(samples) {
   const steep = samples.filter(({ slope }) => slope >= STEEP);
-  if (steep.length < 2) return 'Die Spur selbst liegt nirgends in Hängen ab 30°.';
+  if (steep.length < 2) return null; // „nirgends steil“ klänge nach „sicher“
   const counts = DIRECTIONS.map(() => 0);
   for (const { azimuth } of steep) counts[Math.round(azimuth / 45) % 8]++;
   const main = counts.map((count, i) => [count, DIRECTIONS[i]]).sort(([a], [b]) => b - a)
@@ -69,8 +83,8 @@ function describe(tour, parts, samples, result) {
     `Von ${from} geht es über ${kilometres(result.distance)} und ${Math.round(result.up).toLocaleString('de-DE')} Höhenmeter bis auf ${metres(Math.round(result.highest))}. `
       + `Rechne für den Aufstieg mit etwa ${duration(result.hours)} ohne Pausen.`,
     TYPES[tour.type],
-    steepText(samples) + (steepest.slope >= STEEP
-      ? ` Am steilsten ist es mit rund ${Math.round(steepest.slope)}° bei etwa ${metres(roundTo(steepest.elevation, 10))}.` : ''),
+    steepText(samples),
+    steepest.slope >= STEEP && (`Am steilsten ist es mit rund ${Math.round(steepest.slope)}° bei etwa ${metres(roundTo(steepest.elevation, 10))}.`),
     tour.depot > 0 && `Skidepot etwa ${metres(Math.round(tour.depot))} vor dem Ziel, den Rest gehst du zu Fuß.`,
     tour.depot === -1 && 'Das Ziel ist mit Ski erreichbar.',
     foot >= 10 && `Etwa ${metres(Math.max(10, roundTo(foot, 10)))} sind als Fußstrecke eingetragen.`,
@@ -83,6 +97,11 @@ export function setupSkiDetails(map, { title, mini, route, text, stats, profile,
   let samples = [];
   const cursor = new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'tour-cursor' }) });
   const idleNote = note.textContent;
+  const showUnclear = () => {
+    samples = [];
+    text.replaceChildren(paragraph('Zu dieser Tour gibt es keine Beschreibung, weil die Daten nicht eindeutig sind.'));
+    note.hidden = true;
+  };
 
   profile.addEventListener('pointermove', (event) => {
     if (samples.length < 2) return;
@@ -108,12 +127,15 @@ export function setupSkiDetails(map, { title, mini, route, text, stats, profile,
       text.replaceChildren(paragraph('Wird berechnet …'));
       stats.replaceChildren();
       profile.replaceChildren();
+      note.hidden = false;
       search.href = `https://www.google.com/search?q=${encodeURIComponent(['Skitour', tour.stop, tour.start && `ab ${tour.start}`].filter(Boolean).join(' '))}`;
+      if (!isClearTour(tour, parts)) { showUnclear(); return; }
       try {
         const next = await withTerrain(sampleRoute(parts.flatMap(({ line }) => line)));
         if (current !== run) return;
+        const result = analyse(next);
+        if (!isClearClimb(next, result)) { showUnclear(); return; }
         samples = next;
-        const result = analyse(samples);
         mini.textContent = `${name} · ${Math.round(result.up)} Hm · ${duration(result.hours)}`;
         text.replaceChildren(...describe(tour, parts, samples, result).map(paragraph));
         showStats(stats, result);
