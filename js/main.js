@@ -12,6 +12,9 @@ import { setupLifts } from './lifts.js';
 import { setupTour } from './tour.js';
 import { setupPicker } from './picker.js';
 import { addClearButton } from './fields.js';
+import { setupSki } from './ski.js';
+import { setupHazard, MIN_ZOOM as HAZARD_ZOOM } from './hazard.js';
+import { hazardClasses } from './hazard-rules.js';
 import { setupAvalanche } from './avalanche.js';
 import { setupOffline } from './offline.js';
 import { pathTile } from './path-tiles.js';
@@ -87,15 +90,19 @@ map.addControl(new maplibregl.ScaleControl());
 
 // panel: welches Fenster offen ist. Tour, Wetter und Lawine laufen auch ohne Fenster weiter.
 // tall: am Handy ganz aufgezogen; sonst bleibt nur ein Streifen, damit man die Karte sieht.
-const state = { panel: null, tall: true, base: 'luftbild', slope: false, weather: false, avalanche: false, tour: false, paths: true, parking: true, contours: true, threeD: true };
+const state = { panel: null, tall: true, base: 'luftbild', slope: false, weather: false, avalanche: false, tour: false, paths: true, parking: true, ski: false, hazard: false, contours: true, threeD: true };
 const phone = matchMedia('(max-width: 640px)');
 const sheets = document.querySelector('.sheets');
 const baseButtons = document.querySelectorAll('[data-base]');
 const legend = document.getElementById('legend');
+const legendClasses = document.getElementById('legend-classes');
+const legendNote = document.getElementById('legend-note');
 const slopeButton = document.getElementById('toggle-slope');
 const panelButtons = document.querySelectorAll('[data-panel]');
 const pathButton = document.getElementById('toggle-paths');
 const parkingButton = document.getElementById('toggle-parking');
+const hazardButton = document.getElementById('toggle-hazard');
+const skiButton = document.getElementById('toggle-ski');
 const contourButton = document.getElementById('toggle-contours');
 const button3d = document.getElementById('toggle-3d');
 
@@ -110,6 +117,8 @@ let lifts;
 let tour;
 let offline;
 let avalanche;
+let ski;
+let hazard;
 let ready = false; // vorher merkt sich state die Klicks, gezeichnet wird beim Laden
 
 function render() {
@@ -152,8 +161,11 @@ function render() {
   map.setPaintProperty('hoehenlinien', 'line-color', photo ? '#fff' : '#8a5a2b');
   lifts.setVisible(state.threeD && state.paths);
   tour.setEnabled(state.tour, state.panel !== 'avalanche'); // dort wählt ein Klick die Region
-  // Mit Hangneigung nur zart färben, sonst mischen sich zwei Farbskalen.
-  avalanche.setEnabled(state.avalanche, state.panel === 'avalanche', state.slope);
+  // Eingefärbte Hänge oder Hangneigung: Regionen zarter, sonst mischen sich zwei Farbskalen.
+  const hazardOn = state.avalanche && state.hazard;
+  avalanche.setEnabled(state.avalanche, state.panel === 'avalanche', hazardOn ? 0 : state.slope ? 0.12 : 0.34);
+  hazard.setEnabled(hazardOn);
+  ski.setEnabled(state.ski, !photo);
   offline.setEnabled(state.panel === 'offline');
 
   for (const button of baseButtons) {
@@ -174,14 +186,30 @@ function render() {
   pathButton.setAttribute('aria-pressed', state.paths);
   pathButton.disabled = topo2d; // dort sind die Wege fest im Kartenbild
   parkingButton.setAttribute('aria-pressed', state.parking);
+  hazardButton.setAttribute('aria-pressed', state.hazard);
+  skiButton.setAttribute('aria-pressed', state.ski);
   contourButton.setAttribute('aria-pressed', state.contours);
   contourButton.disabled = topo2d;
   button3d.setAttribute('aria-pressed', state.threeD);
 
-  legend.hidden = !state.slope;
+  legend.hidden = !state.slope && !hazardOn;
+  legend.setAttribute('aria-label', hazardOn ? 'Legende gefährdete Hänge' : 'Legende Hangneigung');
+  legendClasses.replaceChildren(...(hazardOn ? hazardClasses : slopeClasses).map(({ color, label }) => {
+    const item = document.createElement('li');
+    item.style.setProperty('--color', color);
+    item.textContent = label;
+    return item;
+  }));
+  legendNote.hidden = !hazardOn;
+  updateLegendNote();
   weather.setEnabled(state.weather, !photo);
   updateTerrainContours();
 }
+
+function updateLegendNote() {
+  legendNote.textContent = map.getZoom() < HAZARD_ZOOM ? 'Zoom näher heran, um die Hänge zu sehen.' : 'Ohne Farbe heißt nicht sicher.';
+}
+map.on('zoom', updateLegendNote);
 
 function updateTerrainContours() {
   const level = Math.min(Math.floor(map.getZoom()), 14);
@@ -193,15 +221,6 @@ function updateTerrainContours() {
   terrainContours?.set(on ? CONTOUR_INTERVALS[level] : null, color);
 }
 map.on('zoom', updateTerrainContours);
-
-document.getElementById('legend-classes').append(
-  ...slopeClasses.map(({ color, label }) => {
-    const item = document.createElement('li');
-    item.style.setProperty('--color', color);
-    item.textContent = label;
-    return item;
-  }),
-);
 
 map.once('style.load', () => {
   ready = true;
@@ -225,9 +244,16 @@ map.once('style.load', () => {
     onRoute: () => resize(false), // Route steht: Platz für die Karte
   });
   addClearButton(tourElement('name'), () => tourElement('name').dispatchEvent(new Event('change')));
+  hazard = setupHazard(map, 'weg-rand');
   avalanche = setupAvalanche(map, {
     status: document.getElementById('avalanche-status'), content: document.getElementById('avalanche-report'),
+    onChange: (current) => hazard.update(current),
   }, 'weg-rand');
+  ski = setupSki(map, 'hoehenlinien-zahlen', {
+    status: document.getElementById('ski-status'),
+    // Lawinenbericht, Fadenkreuz und die eigene Tour gehen beim Tippen vor.
+    canTap: (point) => state.panel !== 'avalanche' && !document.body.classList.contains('picking') && !tour.covers(point),
+  });
   const offlineElement = (id) => document.getElementById(`offline-${id}`);
   offline = setupOffline(map, {
     size: offlineElement('size'), sizeLabel: offlineElement('size-label'), sharp: offlineElement('sharp'),
@@ -249,7 +275,8 @@ map.once('idle', render); // jetzt steht fest, ob die 3D-Höhenlinien funktionie
 for (const button of baseButtons) {
   button.addEventListener('click', () => { state.base = button.dataset.base; render(); });
 }
-slopeButton.addEventListener('click', () => { state.slope = !state.slope; render(); });
+// Hangneigung und gefährdete Hänge färben beide die Hänge, deshalb nur eins von beiden.
+slopeButton.addEventListener('click', () => { state.slope = !state.slope; if (state.slope) state.hazard = false; render(); });
 // Klick klappt auf. Klick auf das offene Fenster schließt es und beendet Tour, Wetter oder Lawine.
 for (const button of panelButtons) {
   button.addEventListener('click', () => {
@@ -293,6 +320,8 @@ map.on('click', () => { if (state.panel === 'avalanche') resize(true); }); // Be
 phone.addEventListener('change', render);
 pathButton.addEventListener('click', () => { state.paths = !state.paths; render(); });
 parkingButton.addEventListener('click', () => { state.parking = !state.parking; render(); });
+hazardButton.addEventListener('click', () => { state.hazard = !state.hazard; if (state.hazard) state.slope = false; render(); });
+skiButton.addEventListener('click', () => { state.ski = !state.ski; render(); });
 contourButton.addEventListener('click', () => { state.contours = !state.contours; render(); });
 button3d.addEventListener('click', () => {
   if (!ready) return;
@@ -305,6 +334,16 @@ button3d.addEventListener('click', () => {
 // Weniger Nachrutschen: Bei flachem Blick legt die Karte sonst nach dem Loslassen Kilometer zurück.
 map.dragPan.enable({ linearity: 0.3, maxSpeed: 500, deceleration: 3500 });
 setupTrackpad(map, () => state.threeD);
+
+// ---- Hinweis beim Öffnen ----
+
+const notice = document.getElementById('notice');
+notice.addEventListener('cancel', (event) => event.preventDefault()); // erst lesen, dann bestätigen
+notice.showModal();
+document.getElementById('open-notice').addEventListener('click', () => {
+  notice.querySelector('details').open = true;
+  notice.showModal();
+});
 
 // ---- Suche ----
 

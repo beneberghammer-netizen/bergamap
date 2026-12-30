@@ -51,12 +51,16 @@
       <button type="button" id="toggle-parking" class="option" aria-pressed="true">
         <span>Parkplätze<small>Beim Heranzoomen mit Namen</small></span><i class="knob"></i>
       </button>
+      <button type="button" id="toggle-ski" class="option" aria-pressed="false">
+        <span>Skitouren<small id="ski-status">Österreich, Bayern, Südtirol · © ÖAV, DAV, AVS</small></span><i class="knob"></i>
+      </button>
       <button type="button" id="toggle-contours" class="option" aria-pressed="true">
         <span>Höhenlinien<small>Abstand passt sich dem Zoom an</small></span><i class="knob"></i>
       </button>
       <button type="button" id="toggle-slope" class="option" aria-pressed="false">
         <span>Hangneigung<small>Nur Steilheit, keine Lawinenbeurteilung</small></span><i class="knob"></i>
       </button>
+      <button type="button" id="open-notice">Nutzungshinweise</button>
     </section>
     <section id="tour" class="sheet" aria-labelledby="tour-title" hidden>
       <header><h2 id="tour-title"><span class="full">Tour planen</span><span class="mini" id="tour-mini"></span></h2><button type="button" class="fold" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></header>
@@ -92,8 +96,17 @@
     </section>
     <section id="avalanche" class="sheet" aria-labelledby="avalanche-title" hidden>
       <header><h2 id="avalanche-title">Lawinenlagebericht</h2><button type="button" class="fold" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></header>
+      <button type="button" id="toggle-hazard" class="option" aria-pressed="false">
+        <span>Gefährdete Hänge<small>Bericht mit Steilheit und Hangrichtung verrechnet</small></span><i class="knob"></i>
+      </button>
       <div id="avalanche-report"></div>
       <p id="avalanche-status" aria-live="polite"></p>
+      <details>
+        <summary>So werden die Hänge berechnet</summary>
+        <p>Grundlage ist die Grafische Reduktionsmethode aus dem Merkblatt „Achtung Lawinen!“ von SLF und SAC. Sie verknüpft Gefahrenstufe und steilste Stelle. Hänge außerhalb der im Bericht genannten Richtungen und Höhen zählen eine Stufe niedriger, außer bei Nass- und Gleitschnee.</p>
+        <p>Rot heißt: Verzicht empfohlen. Orange heißt: genau beurteilen, nichts für Unerfahrene. Gelb ist trotzdem Lawinengelände.</p>
+        <p>Nicht enthalten sind frischer Triebschnee am einzelnen Hang, Geländefallen und wie weit eine Lawine ausläuft. Eigene Berechnung, nicht vom Lawinenwarndienst geprüft.</p>
+      </details>
       <p>Ersetzt nicht deine eigene Beurteilung vor Ort.</p>
     </section>
     <section id="offline" class="sheet" aria-labelledby="offline-title" hidden>
@@ -119,7 +132,31 @@
     </div>
   </div>
 
-  <aside id="legend" aria-label="Legende Hangneigung" hidden><ul id="legend-classes"></ul></aside>
+  <aside id="legend" aria-label="Legende Hangneigung" hidden><ul id="legend-classes"></ul><p id="legend-note" hidden></p></aside>
+
+  <dialog id="notice" aria-labelledby="notice-title">
+    <h2 id="notice-title">Du entscheidest selbst</h2>
+    <p>Bergamap ist nur eine Hilfe beim Planen. Ob eine Tour oder ein Hang heute sicher ist, kann dir die Karte nicht sagen.</p>
+    <ul>
+      <li><strong>Gelb oder ohne Farbe heißt nicht sicher.</strong> Die Farben sind grobe, ungeprüfte Berechnungen. Frischer Triebschnee am einzelnen Hang und Geländefallen fehlen darin.</li>
+      <li>Routen, Wege, Steilheit, Wetter und Lawinendaten können falsch, unvollständig oder veraltet sein.</li>
+      <li>Lies vor jeder Tour den amtlichen Lawinenbericht und beurteile jeden Hang vor Ort selbst.</li>
+    </ul>
+    <details>
+      <summary>Nutzungshinweise</summary>
+      <h3>Wofür die Karte da ist</h3>
+      <p>Bergamap ist ein privates, kostenloses Projekt. Es ersetzt keine Ausbildung, keine Ausrüstung, keinen Bergführer und keinen amtlichen Bericht. Verlass dich unterwegs nie allein auf diese Karte.</p>
+      <h3>Routen</h3>
+      <p>Eine eingezeichnete oder vorgeschlagene Route ist keine Empfehlung. Sie sagt nichts darüber, ob du sie heute gehen kannst oder darfst. Achte auf Sperren, Schutzgebiete und Wildruhezonen, die Karte zeigt sie nicht.</p>
+      <h3>Gefährdete Hänge</h3>
+      <p>Eine eigene, vereinfachte Berechnung aus Lagebericht und Geländemodell. Kein Lawinenwarndienst hat sie geprüft.</p>
+      <h3>Haftung</h3>
+      <p>Alle Angaben sind ohne Gewähr für Richtigkeit, Vollständigkeit, Aktualität und Verfügbarkeit. Du nutzt die Karte auf eigene Verantwortung. Für Schäden aus der Nutzung wird nicht gehaftet, soweit das Gesetz diesen Ausschluss erlaubt.</p>
+      <h3>Daten</h3>
+      <p>Touren und gespeicherte Ausschnitte bleiben auf deinem Gerät. Karten, Wetter, Suche und Routen kommen von fremden Diensten. Sie sehen dabei deine IP-Adresse und was du abrufst, zum Beispiel den Kartenausschnitt, Suchwörter oder Routenpunkte.</p>
+    </details>
+    <form method="dialog"><button>Verstanden, ich entscheide selbst</button></form>
+  </dialog>
 
   <output id="readout" hidden></output>
 

@@ -65,7 +65,7 @@ async function saveApp() {
   const fonts = ['Noto Sans Regular', 'Noto Sans Bold'].flatMap((font) =>
     ['0-255', '256-511', '8192-8447'].map((range) =>
       GLYPHS_URL.replace('{fontstack}', encodeURIComponent(font)).replace('{range}', range)));
-  const urls = new Set([location.pathname, 'manifest.webmanifest', 'data/lifts.json', PLANET_URL, ...fonts, ...used]);
+  const urls = new Set([location.pathname, 'manifest.webmanifest', 'data/lifts.json', 'js/hazard-worker.js', PLANET_URL, ...fonts, ...used]);
   const responses = await Promise.all([...urls].map((url) => fetch(url)));
   if (responses.some(({ ok }) => !ok)) throw new Error('App unvollständig');
 }

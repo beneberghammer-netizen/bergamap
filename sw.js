@@ -18,7 +18,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   const { hostname, pathname, origin } = url;
-  if (hostname === 'unpkg.com' || pathname.startsWith('/fonts/')) event.respondWith(unchanging(event));
+  if (hostname === 'unpkg.com' || hostname === 'raw.githubusercontent.com' || pathname.startsWith('/fonts/')) event.respondWith(unchanging(event));
   else if (origin === self.location.origin || request.url === 'https://tiles.openfreemap.org/planet') {
     event.respondWith(newestFirst(event, origin + pathname));
   } else if (REPORT_HOSTS.includes(hostname)) event.respondWith(newestFirst(event, request.url, REPORT_CACHE));

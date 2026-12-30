@@ -17,6 +17,8 @@ Nur am eigenen Mac starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann
 - `js/tour.js`: Tourenplaner mit Höhenprofil und GPX
 - `js/stops.js`: Felder für Start, Zwischenstopps und Ziel, `js/picker.js`: Fadenkreuz auf der Karte
 - `js/avalanche.js`: Lawinenlagebericht der Warndienste
+- `js/ski.js`: Skirouten der Alpenvereine (CC BY-ND 4.0, unverändert von der Quelle), `js/ski-worker.js` rechnet sie um
+- `js/hazard.js`: Gefährdete Hänge aus Lagebericht und Gelände, Regeln in `js/hazard-rules.js`, Berechnung in `js/hazard-worker.js`
 - `js/offline.js`: Ausschnitte speichern, `sw.js` liefert sie ohne Netz aus
 - `js/routing.js`: Route entlang von Wegen mit Varianten (BRouter und eigene)
 - `js/path-graph.js`: Wegnetz aus den Kacheln, Routensuche auf dem Gerät

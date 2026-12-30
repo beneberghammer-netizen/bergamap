@@ -122,7 +122,7 @@ async function fetchShapes(region) {
 const highest = ({ dangerRatings = [] }) => dangerRatings
   .map(({ mainValue }) => levelOf(mainValue)).reduce((a, b) => (b[0] > a[0] ? b : a), NO_LEVEL);
 
-function contains({ type, coordinates }, [x, y]) {
+export function contains({ type, coordinates }, [x, y]) {
   const inRing = (ring) => ring.reduce((inside, [x1, y1], i) => {
     const [x2, y2] = ring[(i || ring.length) - 1];
     return (y1 > y) !== (y2 > y) && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1 ? !inside : inside;
@@ -227,7 +227,7 @@ function report({ bulletin, name }, id) {
   return nodes;
 }
 
-export function setupAvalanche(map, { status, content }, beforeLayer) {
+export function setupAvalanche(map, { status, content, onChange = () => {} }, beforeLayer) {
   let enabled = false;
   let selectable = false;
   let selected;
@@ -263,7 +263,24 @@ export function setupAvalanche(map, { status, content }, beforeLayer) {
   const shapes = () => [...services.values()].flatMap((service) => service.shapes ?? []);
   const regionAt = ({ lng, lat }) => shapes().find(({ geometry }) => contains(geometry, [lng, lat]))?.properties.id;
 
+  // Alles, was hazard.js zum Einfärben der Hänge braucht. Regionen ohne gültigen Bericht fehlen.
+  function conditions() {
+    const known = shapes().flatMap(({ geometry, properties: { id } }) => {
+      const entry = entryFor(id);
+      return entry ? [{ id, geometry, bulletin: entry.bulletin }] : [];
+    });
+    return {
+      key: known.map(({ id, bulletin }) => `${id} ${bulletin.bulletinID} ${bulletin.publicationTime}`).join('|'),
+      conditions: known.map(({ geometry, bulletin: { dangerRatings = [], avalancheProblems = [] } }) => ({
+        geometry,
+        ratings: dangerRatings.map(({ mainValue, elevation }) => ({ level: levelOf(mainValue)[0], elevation })),
+        problems: avalancheProblems.map(({ problemType, aspects, elevation }) => ({ problemType, aspects, elevation })),
+      })),
+    };
+  }
+
   function draw() {
+    onChange(conditions());
     map.getSource('lawine').setData({
       type: 'FeatureCollection',
       features: shapes().map(({ geometry, properties: { id } }) => {
@@ -321,6 +338,7 @@ export function setupAvalanche(map, { status, content }, beforeLayer) {
     draw();
   }
   map.on('moveend', loadVisible);
+  setInterval(loadVisible, 5 * 60 * 1000); // abgelaufene Berichte verschwinden auch ohne Bewegung
   map.on('click', ({ lngLat }) => {
     if (!enabled || !selectable) return;
     selected = regionAt(lngLat) ?? selected;
@@ -329,8 +347,9 @@ export function setupAvalanche(map, { status, content }, beforeLayer) {
 
   return {
     // open: Fenster ist ausgeklappt, dann wählt ein Tipp auf die Karte die Region.
-    setEnabled(on, open, faint) {
-      map.setPaintProperty('lawine-flaeche', 'fill-opacity', faint ? 0.12 : 0.34);
+    // strength: Deckkraft der Regionen, damit sich nicht zwei Farbskalen mischen
+    setEnabled(on, open, strength) {
+      map.setPaintProperty('lawine-flaeche', 'fill-opacity', strength);
       selectable = open;
       if (on === enabled) return;
       enabled = on;

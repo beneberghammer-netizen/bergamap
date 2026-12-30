@@ -144,6 +144,30 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .tour-popup button { min-height: 44px; padding: 0 14px; color: var(--accent); font-weight: 600; }
 .maplibregl-map .tour-popup .maplibregl-popup-tip { border-top-color: #0f1a21; border-bottom-color: #0f1a21; }
 
+/* ---- Hinweis beim Öffnen ---- */
+#notice { width: min(400px, calc(100vw - 32px)); padding: 20px 22px; border: 1px solid var(--line); border-radius: 22px; background: #0f1a21; color: var(--text); box-shadow: 0 16px 50px rgb(0 0 0 / .5); }
+#notice[open] { display: flex; flex-direction: column; max-height: calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
+#notice form { position: sticky; bottom: -20px; margin: 0 -22px -20px; padding: 12px 22px 20px; background: #0f1a21; } /* Knopf bleibt beim Scrollen sichtbar */
+#notice details { font-size: 14px; }
+#notice summary { min-height: 40px; line-height: 40px; color: var(--accent); cursor: pointer; }
+#notice h3 { margin: 10px 0 2px; font-size: 14px; }
+#notice details p { color: #dbe5e9; }
+#open-notice { min-height: 40px; padding: 0; color: var(--quiet); font-size: 13px; text-decoration: underline; }
+#notice::backdrop { background: rgb(6 11 20 / .6); }
+#notice h2 { margin: 0 0 8px; font-size: 20px; }
+#notice p { margin: 0; }
+#notice ul { margin: 12px 0; padding-left: 18px; color: #dbe5e9; font-size: 14px; }
+#notice li + li { margin-top: 6px; }
+#notice button { width: 100%; min-height: 46px; border-radius: 14px; background: var(--accent); color: #1c1305; font-weight: 600; }
+
+/* ---- Skitouren ---- */
+.ski-popup .maplibregl-popup-content { padding: 4px 14px; border-radius: 14px; background: #0f1a21; font: 14px/1.35 system-ui, sans-serif; }
+.maplibregl-map .ski-popup .maplibregl-popup-tip { border-top-color: #0f1a21; border-bottom-color: #0f1a21; }
+.ski-popup ul { margin: 0; padding: 0; list-style: none; }
+.ski-popup li { padding: 8px 0; color: var(--quiet); }
+.ski-popup li + li { border-top: 1px solid var(--line); }
+.ski-popup strong { display: block; color: var(--text); }
+
 /* ---- Ort mit dem Fadenkreuz wählen ---- */
 #pick { position: absolute; z-index: 2; inset: 0; pointer-events: none; }
 .cross { position: absolute; top: 50%; left: 50%; width: 64px; margin: -32px; stroke: #fff; stroke-width: 2.5; }
@@ -183,6 +207,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 
 /* ---- Lawinenlagebericht ---- */
 #avalanche, #tour { width: 350px; }
+#avalanche .option { margin: -6px 0 8px; border-bottom: 1px solid var(--line); }
 #avalanche h3 { margin: 0 0 10px; font-size: 16px; }
 .danger { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border-radius: 14px; background: var(--soft); }
 .danger b { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 12px; background: var(--level); color: #17242d; font-size: 28px; }
@@ -216,6 +241,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 #legend ul { display: flex; margin: 0; padding: 0; list-style: none; }
 #legend li { min-width: 62px; font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
 #legend li::before { content: ''; display: block; height: 8px; margin-bottom: 4px; background: var(--color); }
+#legend-note { margin: 5px 0 0; color: var(--quiet); font-size: 12px; text-align: center; }
 #legend li:first-child::before { border-radius: 4px 0 0 4px; }
 #legend li:last-child::before { border-radius: 0 4px 4px 0; }
 #readout {

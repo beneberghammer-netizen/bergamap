@@ -576,5 +576,6 @@ export function setupTour(map, elements, beforeLayer, { pick, onRoute }) {
       }
       draw(); // auch nach dem Umschalten zwischen 2D und 3D
     },
+    covers: (point) => enabled && Boolean(routeAt(point)),
   };
 }
