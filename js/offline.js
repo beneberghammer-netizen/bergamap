@@ -73,7 +73,7 @@ async function saveApp() {
 async function fetchTile(url, signal) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await fetch(url, { signal });
+      const response = await fetch(url, { signal, cache: 'no-store' }); // sw.js soll sie nicht zusätzlich merken
       if (response.ok) return response;
       if (response.status < 500 && response.status !== 429) return null; // hier gibt es keine Kachel
       throw new Error(`Kachel ${response.status}`);
@@ -215,7 +215,12 @@ export function setupOffline(map, elements, beforeLayer) {
             const response = await fetchTile(url, signal);
             if (response) {
               const blob = await response.blob();
-              await cache.put(tileKey(url), new Response(blob, { headers: { 'Content-Type': blob.type } }));
+              const put = () => cache.put(tileKey(url), new Response(blob, { headers: { 'Content-Type': blob.type } }));
+              await put().catch(async (error) => {
+                if (error.name !== 'QuotaExceededError') throw error;
+                await caches.delete('zuletzt'); // bloß angesehene Kacheln machen Platz für den Ausschnitt
+                await put();
+              });
               area.bytes += blob.size;
             }
           } catch (error) {

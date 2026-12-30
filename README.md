@@ -19,7 +19,7 @@ Nur am eigenen Mac starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann
 - `js/avalanche.js`: Lawinenlagebericht der Warndienste
 - `js/ski.js`: Skirouten der Alpenvereine (CC BY-ND 4.0, unverändert von der Quelle), `js/ski-worker.js` rechnet sie um
 - `js/hazard.js`: Gefährdete Hänge aus Lagebericht und Gelände, Regeln in `js/hazard-rules.js`, Berechnung in `js/hazard-worker.js`
-- `js/offline.js`: Ausschnitte speichern, `sw.js` liefert sie ohne Netz aus
+- `js/offline.js`: Ausschnitte speichern, `sw.js` liefert sie ohne Netz aus; merkt sich auch zuletzt angesehene Kacheln
 - `js/routing.js`: Route entlang von Wegen mit Varianten (BRouter und eigene)
 - `js/path-graph.js`: Wegnetz aus den Kacheln, Routensuche auf dem Gerät
 - `js/dem.js`: Höhe und Steilheit an einem Ort

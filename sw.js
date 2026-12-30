@@ -3,6 +3,11 @@
 
 const APP_CACHE = 'app';
 const REPORT_CACHE = 'lawine';
+const RECENT_CACHE = 'zuletzt'; // angesehene Kacheln, die ältesten fliegen zuerst raus
+const RECENT_MAX = 2000; // grob 100 MB
+const RECENT_TRIM_EVERY = 100; // Aufräumen ist teuer, deshalb nicht bei jeder Kachel
+const RECENT_FRESH_MS = 14 * 86400000; // danach zeigen und im Hintergrund erneuern
+const SAVED_AT = 'x-gespeichert';
 const REPORT_HOSTS = ['static.avalanche.report', 'regions.avalanches.org'];
 const SLOW_NETWORK_MS = 4000; // bei einem Balken Empfang nicht ewig warten
 const TILE_HOSTS = [
@@ -22,21 +27,46 @@ self.addEventListener('fetch', (event) => {
   else if (origin === self.location.origin || request.url === 'https://tiles.openfreemap.org/planet') {
     event.respondWith(newestFirst(event, origin + pathname));
   } else if (REPORT_HOSTS.includes(hostname)) event.respondWith(newestFirst(event, request.url, REPORT_CACHE));
-  else if (TILE_HOSTS.includes(hostname)) event.respondWith(tile(request));
+  else if (TILE_HOSTS.includes(hostname)) event.respondWith(tile(event));
 });
 
 // OpenFreeMap schreibt ein wechselndes Datum in die Adresse. Ohne das Datum bleibt
 // Gespeichertes auch nach einem Update auffindbar. Gleiche Regel wie in js/offline.js.
 const tileKey = (url) => url.replace(/(openfreemap\.org\/planet)\/[^/]+\//, '$1/');
 
-async function tile(request) {
-  const saved = await caches.match(tileKey(request.url), { ignoreVary: true });
-  if (saved) return saved;
+async function tile(event) {
+  const { request } = event;
+  const key = tileKey(request.url);
+  const saved = await caches.match(key, { ignoreVary: true }).catch(() => undefined);
+  if (saved) {
+    const since = Number(saved.headers.get(SAVED_AT)); // fehlt bei gespeicherten Bereichen, die bleiben
+    if (since && Date.now() - since > RECENT_FRESH_MS) {
+      event.waitUntil(fetch(request.url).then((response) => remember(key, response)).catch(() => {}));
+    }
+    return saved;
+  }
   try {
-    return await fetch(request);
+    const response = await fetch(request);
+    // no-store: js/offline.js legt die Kachel selbst in einen Bereich, doppelt wäre Verschwendung
+    if (request.cache !== 'no-store' && response.status === 200) {
+      event.waitUntil(remember(key, response.clone()).catch(() => {})); // voller Speicher ist kein Fehler
+    }
+    return response;
   } catch {
     return new Response(null, { status: 504 });
   }
+}
+
+let remembered = 0;
+async function remember(key, response) {
+  if (response.status !== 200) return;
+  const blob = await response.blob();
+  const cache = await caches.open(RECENT_CACHE);
+  const headers = { 'Content-Type': response.headers.get('Content-Type') ?? blob.type, [SAVED_AT]: String(Date.now()) };
+  await cache.put(key, new Response(blob, { headers }));
+  if (remembered++ % RECENT_TRIM_EVERY) return;
+  const keys = await cache.keys(); // älteste zuerst
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - RECENT_MAX)).map((old) => cache.delete(old)));
 }
 
 const store = (event, key, response, name = APP_CACHE) => {
