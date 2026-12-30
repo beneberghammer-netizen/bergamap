@@ -1,6 +1,5 @@
 // Suche über Photon (Komoot, OpenStreetMap-Daten). Der Suchtext geht an photon.komoot.io.
 import { ALPS } from './sources.js';
-import { places } from './places.js';
 
 const KINDS = {
   peak: 'Gipfel', saddle: 'Sattel', mountain_pass: 'Pass', glacier: 'Gletscher', water: 'See',
@@ -32,7 +31,9 @@ async function searchPlaces(text, signal) {
     .slice(0, 6);
 }
 
-export function setupSearch({ input, list, onSelect, suggestions = places }) {
+// suggestions: Einträge, die schon im leeren Feld erscheinen, zum Beispiel „Mein Standort“
+export function setupSearch({ input, list, onSelect, suggestions = [] }) {
+  const field = input.closest('.search, .stop');
   let results = [];
   let active = -1;
   let timer;
@@ -93,7 +94,12 @@ export function setupSearch({ input, list, onSelect, suggestions = places }) {
     clearTimeout(timer);
     request?.abort();
     const text = input.value.trim();
-    if (text.length < 3) return show(suggestions);
+    if (text.length < 3) {
+      // Ohne Fokus (Tipp auf das X) bliebe die Liste offen, weil kein `blur` mehr kommt
+      if (suggestions.length && document.activeElement === input) show(suggestions);
+      else { results = []; close(); }
+      return;
+    }
     timer = setTimeout(async () => {
       const current = (request = new AbortController());
       try {
@@ -106,8 +112,23 @@ export function setupSearch({ input, list, onSelect, suggestions = places }) {
   };
 
   input.addEventListener('input', update);
-  input.addEventListener('focus', () => { input.select(); update(); });
-  input.addEventListener('blur', () => { clearTimeout(timer); request?.abort(); close(); });
+  // Die Karte schluckt am Handy den Tipp, der sonst das Feld verlassen würde
+  const leave = ({ target }) => {
+    if (field.contains(target)) return;
+    document.removeEventListener('pointerdown', leave, true); // auch falls das Feld inzwischen ersetzt wurde
+    input.blur();
+  };
+  input.addEventListener('focus', () => {
+    input.select();
+    update();
+    document.addEventListener('pointerdown', leave, true);
+  });
+  input.addEventListener('blur', () => {
+    document.removeEventListener('pointerdown', leave, true);
+    clearTimeout(timer);
+    request?.abort();
+    close();
+  });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') input.blur();
     if (!results.length || list.hidden) return;

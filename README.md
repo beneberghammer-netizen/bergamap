@@ -32,7 +32,7 @@ Nur am eigenen Mac starten: `python3 -m http.server 5173 --bind 127.0.0.1`, dann
 - `js/camera.js`: hält die Kamera in 3D ruhig und stoppt sie vor dem Gelände
 - `js/gestures.js`: Trackpad-Gesten am Mac
 - `js/search.js`: Suche (Photon von Komoot)
-- `js/places.js`: Vorschläge in der leeren Suche
+- `js/places.js`: Ansicht beim ersten Öffnen
 - `js/main.js`: Karte und Bedienung
 
 Nächste Stufe: KI-Tourenplaner.

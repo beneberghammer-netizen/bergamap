@@ -3,7 +3,7 @@ import {
   layers, PHOTO_LAYERS, PHOTO_PATH_LAYERS, FLAT_LIFT_LAYERS, TOPO_3D_LAYERS, TOPO_PATH_LAYERS, LABEL_LAYERS, REGION_LAYERS,
   peakLineImage, hutImage, parkingImage,
 } from './layers.js';
-import { places } from './places.js';
+import { startView } from './places.js';
 import { registerSlope, slopeClasses } from './slope.js';
 import { registerPhotoProtocol } from './photo.js';
 import { setupTerrainContours } from './terrain-contours.js';
@@ -46,7 +46,7 @@ const contourLabelUrl = contours.contourProtocolUrl({
 });
 
 const TERRAIN = { source: 'gelaende', exaggeration: 1 };
-const { center, zoom, pitch, bearing } = places[0];
+const { center, zoom, pitch, bearing } = startView;
 
 // Handys haben wenig Grafikspeicher. Wird er zu voll, startet Safari die Seite neu.
 const saveMemory = matchMedia('(pointer: coarse), (max-width: 640px)').matches;
